@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.5] - 2026-05-24
+
+- 新增 Lovpen Web/Standalone 工作台，支持项目列表、Markdown 编辑区与预览区的可调整布局
+- 新增主题市场、项目云端存储与 Supabase 登录集成
+- 重构预览顶部工具栏，模板管理与预览设置改为独立浮层，避免被布局裁剪
+- 优化微信复制与截图渲染链路，修复代码块、表格和溢出内容的展示问题
+- 更新 Lovpen 品牌图标、Web favicon 与 standalone 构建配置
+
 ## [0.25.4] - 2026-05-09
 
 - 支持 Obsidian wiki link 格式 `[[Page]]`、`[[Page|Alias]]`、`[[Page#Heading]]` 的格式化
@@ -18,7 +26,7 @@
 
 ## [0.25.1] - 2026-05-09
 
-- 支持通过 BRAT 从 GitHub Release 安装 LovPen 插件
+- 支持通过 BRAT 从 GitHub Release 安装 Lovpen 插件
 - 发布资产新增 `main.js`、`manifest.json`、`styles.css` 和 `assets.zip`
 - 修复插件资源路径硬编码，兼容 BRAT 的 `lovpen` 插件目录
 

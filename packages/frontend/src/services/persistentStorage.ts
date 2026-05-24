@@ -21,6 +21,9 @@ const STORAGE_KEYS = {
 	STYLE_SETTINGS: 'lovpen-persistent-style-settings'
 } as const;
 
+const WEB_FILE_DB_NAME = 'lovpen-web-files';
+const WEB_FILE_STORE_NAME = 'files';
+
 export class PersistentStorageService {
 	private static instance: PersistentStorageService;
 	private obsidianVault: any;
@@ -37,6 +40,60 @@ export class PersistentStorageService {
 		return PersistentStorageService.instance;
 	}
 
+	private openWebFileDb(): Promise<IDBDatabase> {
+		return new Promise((resolve, reject) => {
+			const request = indexedDB.open(WEB_FILE_DB_NAME, 1);
+			request.onupgradeneeded = () => {
+				const db = request.result;
+				if (!db.objectStoreNames.contains(WEB_FILE_STORE_NAME)) {
+					db.createObjectStore(WEB_FILE_STORE_NAME);
+				}
+			};
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+	}
+
+	private async writeWebFile(path: string, data: ArrayBuffer | Uint8Array): Promise<void> {
+		const db = await this.openWebFileDb();
+		await new Promise<void>((resolve, reject) => {
+			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readwrite');
+			transaction.objectStore(WEB_FILE_STORE_NAME).put(data, path);
+			transaction.oncomplete = () => resolve();
+			transaction.onerror = () => reject(transaction.error);
+		});
+		db.close();
+	}
+
+	private async readWebFile(path: string): Promise<ArrayBuffer | Uint8Array> {
+		const db = await this.openWebFileDb();
+		const data = await new Promise<ArrayBuffer | Uint8Array>((resolve, reject) => {
+			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readonly');
+			const request = transaction.objectStore(WEB_FILE_STORE_NAME).get(path);
+			request.onsuccess = () => {
+				if (!request.result) {
+					reject(new Error(`文件不存在: ${path}`));
+					return;
+				}
+				resolve(request.result);
+			};
+			request.onerror = () => reject(request.error);
+		});
+		db.close();
+		return data;
+	}
+
+	private async deleteWebFile(path: string): Promise<void> {
+		const db = await this.openWebFileDb();
+		await new Promise<void>((resolve, reject) => {
+			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readwrite');
+			transaction.objectStore(WEB_FILE_STORE_NAME).delete(path);
+			transaction.oncomplete = () => resolve();
+			transaction.onerror = () => reject(transaction.error);
+		});
+		db.close();
+	}
+
 	async saveFile(file: File, customName?: string): Promise<PersistentFile> {
 		const id = this.generateId();
 		const name = customName || file.name;
@@ -51,6 +108,8 @@ export class PersistentStorageService {
 
 			if (this.obsidianVault?.adapter?.write) {
 				await this.obsidianVault.adapter.write(fileName, uint8Array);
+			} else {
+				await this.writeWebFile(fileName, uint8Array);
 			}
 
 			const persistentFile: PersistentFile = {
@@ -102,6 +161,8 @@ export class PersistentStorageService {
 
 			if (this.obsidianVault?.adapter?.write) {
 				await this.obsidianVault.adapter.write(fileName, uint8Array);
+			} else {
+				await this.writeWebFile(fileName, uint8Array);
 			}
 
 			const persistentFile: PersistentFile = {
@@ -137,8 +198,12 @@ export class PersistentStorageService {
 			const files = await this.getFiles();
 			const fileToDelete = files.find(f => f.id === id);
 
-			if (fileToDelete && this.obsidianVault?.adapter?.remove) {
-				await this.obsidianVault.adapter.remove(fileToDelete.path);
+			if (fileToDelete) {
+				if (this.obsidianVault?.adapter?.remove) {
+					await this.obsidianVault.adapter.remove(fileToDelete.path);
+				} else {
+					await this.deleteWebFile(fileToDelete.path);
+				}
 			}
 
 			// 清理 URL 缓存
@@ -188,37 +253,38 @@ export class PersistentStorageService {
 				}
 			}
 
-			if (!this.obsidianVault?.adapter?.read) {
-				throw new Error('Obsidian adapter 不可用');
-			}
-
-			// 检查文件是否存在
-			if (this.obsidianVault?.adapter?.exists) {
-				const exists = await this.obsidianVault.adapter.exists(file.path);
-				console.log(`[PersistentStorage] 文件是否存在:`, exists);
-				if (!exists) {
-					throw new Error(`文件不存在: ${file.path}`);
-				}
-			}
-
-			// 尝试以二进制方式读取文件
 			let data: any;
-			console.log(`[PersistentStorage] 尝试读取文件:`, file.path);
 
-			// 检查 Obsidian adapter 的可用方法
-			console.log(`[PersistentStorage] Adapter 方法:`, {
-				hasRead: !!this.obsidianVault?.adapter?.read,
-				hasReadBinary: !!this.obsidianVault?.adapter?.readBinary,
-				adapterType: this.obsidianVault?.adapter?.constructor?.name
-			});
+			if (this.obsidianVault?.adapter?.read) {
+				// 检查文件是否存在
+				if (this.obsidianVault?.adapter?.exists) {
+					const exists = await this.obsidianVault.adapter.exists(file.path);
+					console.log(`[PersistentStorage] 文件是否存在:`, exists);
+					if (!exists) {
+						throw new Error(`文件不存在: ${file.path}`);
+					}
+				}
 
-			// 尝试使用 readBinary 方法（如果可用）
-			if (this.obsidianVault?.adapter?.readBinary) {
-				console.log(`[PersistentStorage] 使用 readBinary 方法`);
-				data = await this.obsidianVault.adapter.readBinary(file.path);
+				console.log(`[PersistentStorage] 尝试读取文件:`, file.path);
+
+				// 检查 Obsidian adapter 的可用方法
+				console.log(`[PersistentStorage] Adapter 方法:`, {
+					hasRead: !!this.obsidianVault?.adapter?.read,
+					hasReadBinary: !!this.obsidianVault?.adapter?.readBinary,
+					adapterType: this.obsidianVault?.adapter?.constructor?.name
+				});
+
+				// 尝试使用 readBinary 方法（如果可用）
+				if (this.obsidianVault?.adapter?.readBinary) {
+					console.log(`[PersistentStorage] 使用 readBinary 方法`);
+					data = await this.obsidianVault.adapter.readBinary(file.path);
+				} else {
+					console.log(`[PersistentStorage] 使用 read 方法`);
+					data = await this.obsidianVault.adapter.read(file.path);
+				}
 			} else {
-				console.log(`[PersistentStorage] 使用 read 方法`);
-				data = await this.obsidianVault.adapter.read(file.path);
+				console.log(`[PersistentStorage] 使用 Web 文件存储读取`);
+				data = await this.readWebFile(file.path);
 			}
 
 			console.log(`[PersistentStorage] 读取文件成功:`, {

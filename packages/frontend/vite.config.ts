@@ -5,10 +5,12 @@ import path from "path"
 import tailwindcss from "@tailwindcss/vite"
 import { lovinspPlugin } from 'lovinsp'
 
+const supabaseUpstreamUrl = 'https://nouchjcfeoobplxkwasg.supabase.co';
+
 export default defineConfig(({ mode }) => {
 	const isDev = mode === 'development';
 	const isStandalone = mode === 'standalone';
-	const serverPort = isStandalone ? 1101 : 5173;
+	const serverPort = 3403;
 
 	return {
 		define: {
@@ -54,8 +56,15 @@ export default defineConfig(({ mode }) => {
 			// HMR configuration
 			hmr: {
 				protocol: 'ws',
-				host: 'localhost',
-				port: serverPort
+				host: 'localhost'
+			},
+			proxy: {
+				'/supabase': {
+					target: supabaseUpstreamUrl,
+					changeOrigin: true,
+					secure: true,
+					rewrite: (requestPath) => requestPath.replace(/^\/supabase/, '')
+				}
 			}
 		},
 		
@@ -65,7 +74,11 @@ export default defineConfig(({ mode }) => {
 			exclude: ['@lovpen/obsidian']
 		},
 
-		build: {
+		build: isStandalone ? {
+			outDir: './dist-web',
+			emptyOutDir: true,
+			minify: false,
+		} : {
 			outDir: './dist',
 			emptyOutDir: true,
 			lib: {

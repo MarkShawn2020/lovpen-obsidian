@@ -13,7 +13,7 @@ import TemplateManager from "./template-manager";
 import {ReactAPIService} from "./services/ReactAPIService";
 import {getLovpenPluginDir, uevent} from "./utils";
 import {persistentStorageService} from "@/services/persistentStorage";
-import {logger, findScreenshotElement, applyCodeBlockScale} from "@lovpen/shared";
+import {logger, findScreenshotElement, applyCodeBlockScale, isPreviewRenderPluginEnabled, extractWechatClipboardHTML, LOVPEN_FINAL_RENDER_CSS, LOVPEN_WECHAT_COPY_ROOT_SELECTOR} from "@lovpen/shared";
 import {domToPng} from "modern-screenshot";
 import {
 	ArticleInfo,
@@ -396,12 +396,13 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 					logger.debug('所有图片预处理完成，开始截图');
 
 					// 根据设置决定是否缩放溢出的代码块
-					const shouldScaleCodeBlock = this.settings.scaleCodeBlockInImage ?? true;
+					const shouldScaleCodeBlock = isPreviewRenderPluginEnabled(this.settings, 'code-block-scale');
 					const codeBlockScale = shouldScaleCodeBlock ? applyCodeBlockScale(articleElement) : null;
 
 					const originalDataUrl = await domToPng(articleElement, {
 						quality: 1,
 						scale: 2, // 2倍分辨率，提高清晰度
+						backgroundColor: null,
 					});
 
 					// 恢复代码块原始样式
@@ -442,10 +443,6 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 					if (!ctx) {
 						throw new Error('无法创建 Canvas 上下文');
 					}
-
-					// 填充白色背景
-					ctx.fillStyle = '#ffffff';
-					ctx.fillRect(0, 0, canvas.width, canvas.height);
 
 					// 绘制截图，添加 padding
 					ctx.drawImage(img, padding, padding);
@@ -515,89 +512,18 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 	 * 确保粘贴到微信公众号时样式不丢失
 	 */
 	private extractInlinedHTML(fallbackContent: string): string {
-		// 需要内联的 CSS 属性
-		const INLINE_PROPS = [
-			'font-family', 'font-size', 'font-weight', 'font-style',
-			'line-height', 'letter-spacing', 'text-align', 'text-indent', 'text-decoration',
-			'color', 'background-color', 'background',
-			'margin', 'margin-top', 'margin-bottom', 'margin-left', 'margin-right',
-			'padding', 'padding-top', 'padding-bottom', 'padding-left', 'padding-right',
-			'border', 'border-left', 'border-right', 'border-top', 'border-bottom',
-			'border-radius', 'border-collapse',
-			'list-style-type', 'list-style-position',
-			'display', 'white-space', 'overflow-wrap', 'word-break',
-			'box-shadow',
-		];
-
-		try {
-			// 从 Shadow DOM 中找到已渲染的文章元素
-			const root = this.shadowRoot || this.reactContainer || document;
-			const articleEl = root.querySelector('#article-section') || root.querySelector('.lovpen');
-			if (!articleEl) {
-				logger.warn('未找到文章元素，使用原始内容');
-				return fallbackContent;
-			}
-
-			// deep clone（保持与原始DOM一一对应）
-			const clone = articleEl.cloneNode(true) as HTMLElement;
-
-			// 获取 article 容器自身的 computed style 作为基准
-			const articleComputed = window.getComputedStyle(articleEl);
-			const baseFont = articleComputed.fontFamily;
-			const baseSize = articleComputed.fontSize;
-			const baseColor = articleComputed.color;
-			const baseBg = articleComputed.backgroundColor;
-			const baseLineHeight = articleComputed.lineHeight;
-
-			// 给容器本身设置基础样式
-			clone.style.cssText = `font-family: ${baseFont}; font-size: ${baseSize}; color: ${baseColor}; background-color: ${baseBg}; line-height: ${baseLineHeight}; letter-spacing: ${articleComputed.letterSpacing};`;
-
-			// 遍历所有子元素，内联 computed styles（此时clone和orig元素数量一致）
-			const origElements = articleEl.querySelectorAll('*');
-			const cloneElements = clone.querySelectorAll('*');
-
-			origElements.forEach((origEl, i) => {
-				const cloneEl = cloneElements[i] as HTMLElement;
-				if (!cloneEl || !cloneEl.style) return;
-
-				const computed = window.getComputedStyle(origEl);
-				const styles: string[] = [];
-
-				for (const prop of INLINE_PROPS) {
-					const val = computed.getPropertyValue(prop);
-					if (!val || val === 'none' || val === 'normal' || val === '0px') continue;
-
-					if (prop === 'font-family' && val === baseFont) continue;
-					if (prop === 'font-size' && val === baseSize) continue;
-					if (prop === 'color' && val === baseColor) continue;
-					if (prop === 'line-height' && val === baseLineHeight) continue;
-
-					styles.push(`${prop}: ${val}`);
-				}
-
-				if (styles.length > 0) {
-					const existing = cloneEl.getAttribute('style') || '';
-					cloneEl.setAttribute('style', existing + styles.join('; ') + ';');
-				}
-			});
-
-			// style inlining 完成后，再移除 UI 交互按钮
-			clone.querySelectorAll(
-				'.lovpen-code-copy-btn, .lovpen-code-copy-img-btn, .lovpen-code-upload-btn, .lovpen-code-info-btn, .lovpen-code-info-tooltip, .lovpen-table-copy-img-btn, .lovpen-table-upload-btn'
-			).forEach(el => el.remove());
-
-			// 处理代码块空格保持
-			this.preserveCodeSpacing(clone);
-
-			return clone.outerHTML;
-		} catch (error) {
-			logger.error('extractInlinedHTML 失败:', error);
-			// fallback: 用原始方式
-			const tempContainer = document.createElement('div');
-			tempContainer.innerHTML = fallbackContent;
-			this.preserveCodeSpacing(tempContainer);
-			return tempContainer.innerHTML;
+		const root = this.shadowRoot || this.reactContainer || document;
+		const articleEl = root.querySelector('#article-section') || root.querySelector('.lovpen');
+		const wechatCopyRoot = root.querySelector(LOVPEN_WECHAT_COPY_ROOT_SELECTOR);
+		const wechatRenderer = wechatCopyRoot?.querySelector('.lovpen-renderer') || root.querySelector('.lovpen-renderer');
+		const copyElement = wechatRenderer || wechatCopyRoot || articleEl;
+		if (!copyElement) {
+			logger.warn('未找到文章元素，使用原始内容');
 		}
+		return extractWechatClipboardHTML(copyElement, fallbackContent, {
+			styleSourceElement: copyElement,
+			backgroundSourceElement: wechatCopyRoot || copyElement
+		});
 	}
 
 	private preserveCodeSpacing(container: HTMLElement): void {
@@ -774,13 +700,8 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 	wrapArticleContent(article: string): string {
 		let className = "lovpen";
 
-		// 如果设置了隐藏一级标题，移除第一个 h1 标签
-		let processedArticle = article;
-		if (this.settings.hideFirstHeading) {
-			processedArticle = processedArticle.replace(/<h1[^>]*>[\s\S]*?<\/h1>/, '');
-		}
-
-		let html = `<section class="${className}" id="article-section">${processedArticle}</section>`;
+		let html = `<section class="${className}" id="article-section">${article}</section>`;
+		const hideFirstHeadingEnabled = isPreviewRenderPluginEnabled(this.settings, 'hide-first-heading');
 
 		if (this.settings.useTemplate) {
 			try {
@@ -796,7 +717,7 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 
 				// 设置文章标题的优先级：基本信息 > frontmatter
 				// 如果隐藏一级标题，则不设置 articleTitle（模板也不渲染）
-				if (this.settings.hideFirstHeading) {
+				if (hideFirstHeadingEnabled) {
 					meta.articleTitle = '';
 				} else {
 					let finalTitle = '';
@@ -947,7 +868,9 @@ ${InlineCSS}
 
 ${highlightCss}
 
-${customCSS}`;
+${customCSS}
+
+${LOVPEN_FINAL_RENDER_CSS}`;
 		} else {
 			// 不使用模板时，正常加载所有样式
 			finalCSS = `${themeColorCSS}
@@ -958,7 +881,9 @@ ${highlightCss}
 
 ${themeCss}
 
-${customCSS}`;
+${customCSS}
+
+${LOVPEN_FINAL_RENDER_CSS}`;
 		}
 		return finalCSS;
 	}
@@ -988,7 +913,7 @@ ${customCSS}`;
 		this.container = this.containerEl.children[1];
 		this.container.empty();
 
-		console.log("[LovPen] buildUI() 开始");
+		console.log("[Lovpen] buildUI() 开始");
 
 		// 创建 React 容器
 		this.reactContainer = document.createElement('div');
@@ -998,7 +923,7 @@ ${customCSS}`;
 		this.container.appendChild(this.reactContainer);
 
 		if (this.USE_SHADOW_DOM) {
-			console.log("[LovPen] 启用 Shadow DOM 模式");
+			console.log("[Lovpen] 启用 Shadow DOM 模式");
 			logger.info("[Shadow DOM] 启用 Shadow DOM 模式");
 
 			// 🔑 创建 Shadow Root 实现样式隔离
@@ -1007,7 +932,7 @@ ${customCSS}`;
 			// 🔑 Shadow Root 创建后立即注入 CSS
 			await this.injectCSSToShadowRoot();
 		} else {
-			console.log("[LovPen] 禁用 Shadow DOM 模式，使用传统渲染");
+			console.log("[Lovpen] 禁用 Shadow DOM 模式，使用传统渲染");
 			logger.info("[Shadow DOM] 禁用 Shadow DOM 模式，使用传统渲染");
 
 			// 传统模式：添加 Obsidian 环境类
@@ -1024,12 +949,12 @@ ${customCSS}`;
 		// 重置挂载状态
 		this.isMounted = false;
 
-		console.log("[LovPen] buildUI() 即将调用 updateExternalReactComponent");
+		console.log("[Lovpen] buildUI() 即将调用 updateExternalReactComponent");
 
 		// 渲染外部React组件
 		await this.updateExternalReactComponent();
 
-		console.log("[LovPen] buildUI() 完成");
+		console.log("[Lovpen] buildUI() 完成");
 	}
 
 	/**
@@ -1208,7 +1133,7 @@ ${customCSS}`;
 	 */
 	private async loadHMRCSSToShadowRoot(_viteDevServerUrl: string): Promise<boolean> {
 		if (!this.shadowRoot) {
-			console.warn("[LovPen][HMR] Shadow Root 不存在，无法注入 CSS");
+			console.warn("[Lovpen][HMR] Shadow Root 不存在，无法注入 CSS");
 			logger.warn("[HMR] Shadow Root 不存在，无法注入 CSS");
 			return false;
 		}
@@ -1218,7 +1143,7 @@ ${customCSS}`;
 			const compiledCSS = (window as any).__LOVPEN_COMPILED_CSS__;
 
 			if (!compiledCSS) {
-				console.warn("[LovPen][HMR] 编译后的 CSS 尚未加载，等待...");
+				console.warn("[Lovpen][HMR] 编译后的 CSS 尚未加载，等待...");
 				// 等待 CSS 加载完成（最多等待 5 秒）
 				let attempts = 0;
 				while (!(window as any).__LOVPEN_COMPILED_CSS__ && attempts < 50) {
@@ -1228,33 +1153,33 @@ ${customCSS}`;
 
 				const css = (window as any).__LOVPEN_COMPILED_CSS__;
 				if (!css) {
-					console.error("[LovPen][HMR] CSS 加载超时");
+					console.error("[Lovpen][HMR] CSS 加载超时");
 					logger.error("[HMR] CSS 加载超时");
 					return false;
 				}
 			}
 
 			const cssText = (window as any).__LOVPEN_COMPILED_CSS__;
-			console.log("[LovPen][HMR] 获取到编译后的 CSS，长度:", cssText.length);
+			console.log("[Lovpen][HMR] 获取到编译后的 CSS，长度:", cssText.length);
 
 			// 检查是否已存在 HMR CSS
 			const existingStyle = this.shadowRoot.querySelector('style[data-lovpen-hmr-css]');
 			if (existingStyle) {
 				existingStyle.textContent = cssText;
-				console.log("[LovPen][HMR] 已更新现有 CSS");
+				console.log("[Lovpen][HMR] 已更新现有 CSS");
 			} else {
 				const style = document.createElement('style');
 				style.setAttribute('data-lovpen-hmr-css', 'true');
 				style.textContent = cssText;
 				this.shadowRoot.appendChild(style);
-				console.log("[LovPen][HMR] 已注入新 CSS 到 Shadow Root");
+				console.log("[Lovpen][HMR] 已注入新 CSS 到 Shadow Root");
 			}
 
-			console.log("[LovPen][HMR] ✅ CSS 注入完成");
+			console.log("[Lovpen][HMR] ✅ CSS 注入完成");
 			logger.info("[HMR] ✅ CSS 已注入到 Shadow Root");
 			return true;
 		} catch (error) {
-			console.error("[LovPen][HMR] 加载 CSS 失败:", error);
+			console.error("[Lovpen][HMR] 加载 CSS 失败:", error);
 			logger.warn("[HMR] 加载 CSS 失败:", error);
 			return false;
 		}
@@ -1326,11 +1251,11 @@ ${customCSS}`;
 			style.textContent = cssContent;
 			document.head.appendChild(style);
 
-			console.log("[LovPen] 成功加载外部CSS到document.head:", cssPath);
+			console.log("[Lovpen] 成功加载外部CSS到document.head:", cssPath);
 			logger.debug("成功加载外部CSS到document.head:", cssPath);
 
 		} catch (error) {
-			console.warn("[LovPen] 加载外部CSS失败:", error);
+			console.warn("[Lovpen] 加载外部CSS失败:", error);
 			logger.warn("加载外部CSS失败:", error);
 		}
 	}
@@ -1411,11 +1336,11 @@ ${customCSS}`;
 		// 🔒 防止无限循环
 		const now = Date.now();
 		if (this.isUpdating) {
-			console.warn("[LovPen] 跳过更新：正在更新中");
+			console.warn("[Lovpen] 跳过更新：正在更新中");
 			return;
 		}
 		if (now - this.lastUpdateTime < this.MIN_UPDATE_INTERVAL) {
-			console.warn("[LovPen] 跳过更新：更新过于频繁");
+			console.warn("[Lovpen] 跳过更新：更新过于频繁");
 			return;
 		}
 
@@ -1430,7 +1355,7 @@ ${customCSS}`;
 	}
 
 	private async _doUpdateExternalReactComponent(): Promise<void> {
-		console.log("[LovPen] updateExternalReactComponent() 开始", {
+		console.log("[Lovpen] updateExternalReactComponent() 开始", {
 			hasExternalReactLib: !!this.externalReactLib,
 			hasReactContainer: !!this.reactContainer,
 			isMounted: this.isMounted,
@@ -1438,7 +1363,7 @@ ${customCSS}`;
 		});
 
 		if (!this.externalReactLib || !this.reactContainer) {
-			console.error("[LovPen] 外部React应用未加载或容器不存在");
+			console.error("[Lovpen] 外部React应用未加载或容器不存在");
 			logger.warn("外部React应用未加载或容器不存在", {
 				externalReactLib: !!this.externalReactLib,
 				reactContainer: !!this.reactContainer
@@ -1489,26 +1414,26 @@ ${customCSS}`;
 			if (!this.isMounted) {
 				// 首次挂载
 				if (this.USE_SHADOW_DOM && this.shadowRoot) {
-					console.log("[LovPen] 首次挂载 React 组件到 Shadow Root");
+					console.log("[Lovpen] 首次挂载 React 组件到 Shadow Root");
 					logger.info("[Shadow DOM] 首次挂载 React 组件到 Shadow Root");
 					this.externalReactLib.mount(this.reactContainer, props, {
 						shadowRoot: this.shadowRoot
 					});
 				} else {
-					console.log("[LovPen] 首次挂载 React 组件 (传统模式)");
+					console.log("[Lovpen] 首次挂载 React 组件 (传统模式)");
 					logger.info("[传统模式] 首次挂载 React 组件");
 					this.externalReactLib.mount(this.reactContainer, props);
 				}
 				this.isMounted = true;
-				console.log("[LovPen] React 组件挂载完成");
+				console.log("[Lovpen] React 组件挂载完成");
 			} else {
 				// 后续更新：使用 update 方法
-				console.log("[LovPen] 更新 React 组件");
+				console.log("[Lovpen] 更新 React 组件");
 				await this.externalReactLib.update(this.reactContainer, props);
-				console.log("[LovPen] React 组件更新完成");
+				console.log("[Lovpen] React 组件更新完成");
 			}
 
-			console.log("[LovPen] updateExternalReactComponent() 完成");
+			console.log("[Lovpen] updateExternalReactComponent() 完成");
 			logger.debug("外部React组件更新成功");
 
 		} catch (error) {
@@ -2077,6 +2002,18 @@ ${customCSS}`;
 			cloudStorage: this.settings.cloudStorage,
 			toolbarPosition: this.settings.toolbarPosition,
 			scaleCodeBlockInImage: this.settings.scaleCodeBlockInImage,
+			hideFirstHeading: this.settings.hideFirstHeading,
+			showCoverInArticle: this.settings.showCoverInArticle,
+			enableLinkFootnotes: this.settings.enableLinkFootnotes,
+			enableImageCaption: this.settings.enableImageCaption,
+			enableToc: this.settings.enableToc,
+			linkFootnotesSkipInternalAnchors: this.settings.linkFootnotesSkipInternalAnchors,
+			previewRenderPlugins: this.settings.previewRenderPlugins,
+			tocRenderMode: this.settings.tocRenderMode,
+			tocMarkerStyle: this.settings.tocMarkerStyle,
+			tocMinLevel: this.settings.tocMinLevel,
+			tocMaxLevel: this.settings.tocMaxLevel,
+			tocTitle: this.settings.tocTitle,
 		};
 
 		// 获取统一插件数据

@@ -75,26 +75,42 @@ class WebNotice {
 
 // Web 版 requestUrl
 interface RequestUrlResponse {
+	status: number;
 	text: string;
 	json: any;
 	arrayBuffer: ArrayBuffer;
 	headers: Record<string, string>;
 }
 
-export const webRequestUrl = async (url: string): Promise<RequestUrlResponse> => {
-	const response = await fetch(url);
-	const text = await response.text();
+interface RequestUrlOptions {
+	url: string;
+	method?: string;
+	headers?: Record<string, string>;
+	body?: BodyInit | ArrayBuffer;
+}
+
+export const webRequestUrl = async (input: string | RequestUrlOptions): Promise<RequestUrlResponse> => {
+	const options = typeof input === 'string' ? {url: input} : input;
+	const response = await fetch(options.url, {
+		method: options.method || 'GET',
+		headers: options.headers,
+		body: options.body as BodyInit | undefined,
+	});
+	const arrayBuffer = await response.arrayBuffer();
+	const text = new TextDecoder().decode(arrayBuffer);
 
 	// 解析 headers
 	const headers: Record<string, string> = {};
 	response.headers.forEach((value, key) => {
 		headers[key] = value;
 	});
+	const contentType = headers['content-type'] || '';
 
 	return {
+		status: response.status,
 		text,
-		json: JSON.parse(text),
-		arrayBuffer: await fetch(url).then(r => r.arrayBuffer()),
+		json: text && contentType.includes('json') ? JSON.parse(text) : null,
+		arrayBuffer,
 		headers,
 	};
 };

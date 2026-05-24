@@ -169,6 +169,7 @@ export interface CodeBlockAPI {
 	 * @param imageDataUrl 截图的data URL
 	 */
 	uploadCodeBlockAsImage: (codeContent: string, imageDataUrl: string) => Promise<CodeBlockImageResult>;
+	uploadTableAsImage: (tableMarkdown: string, imageDataUrl: string) => Promise<CodeBlockImageResult>;
 }
 
 // 完整的全局API接口

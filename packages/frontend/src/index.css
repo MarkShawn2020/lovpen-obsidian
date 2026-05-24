@@ -286,13 +286,14 @@
 	.note-preview,
 	#lovpen-react-container,
 	#lovpen-shadow-mount {
-		@apply bg-background text-foreground;
+		@apply text-foreground;
 		scrollbar-gutter: stable;
+		background-color: transparent;
 	}
 
-	/* 渲染区域背景色 - 默认白色，主题CSS通过.lovpen-renderer选择器覆盖 */
+	/* 渲染区域背景色由主题决定，默认保持透明 */
 	:where(.lovpen-renderer) {
-		background-color: #ffffff;
+		background-color: transparent;
 	}
 
 	/* Web 独立运行时的 body 样式（非 Obsidian 环境） */
@@ -309,6 +310,38 @@
 	/* 防止内容容器的 padding 被覆盖 */
 	.lovpen-content-container {
 		padding: 0 !important;
+	}
+
+	.lovpen-code-action-wrapper .lovpen-code-copy-btn,
+	.lovpen-code-action-wrapper .lovpen-code-copy-img-btn,
+	.lovpen-code-action-wrapper .lovpen-code-upload-btn,
+	.lovpen-code-action-wrapper .lovpen-code-info-btn,
+	.lovpen-table-wrapper .lovpen-table-copy-btn,
+	.lovpen-table-wrapper .lovpen-table-copy-img-btn,
+	.lovpen-table-wrapper .lovpen-table-upload-btn,
+	.lovpen-table-wrapper .lovpen-table-info-btn {
+		opacity: 0;
+		pointer-events: none;
+	}
+
+	.lovpen-code-action-wrapper:hover .lovpen-code-copy-btn,
+	.lovpen-code-action-wrapper:hover .lovpen-code-copy-img-btn,
+	.lovpen-code-action-wrapper:hover .lovpen-code-upload-btn,
+	.lovpen-code-action-wrapper:hover .lovpen-code-info-btn,
+	.lovpen-code-action-wrapper:focus-within .lovpen-code-copy-btn,
+	.lovpen-code-action-wrapper:focus-within .lovpen-code-copy-img-btn,
+	.lovpen-code-action-wrapper:focus-within .lovpen-code-upload-btn,
+	.lovpen-code-action-wrapper:focus-within .lovpen-code-info-btn,
+	.lovpen-table-wrapper:hover .lovpen-table-copy-btn,
+	.lovpen-table-wrapper:hover .lovpen-table-copy-img-btn,
+	.lovpen-table-wrapper:hover .lovpen-table-upload-btn,
+	.lovpen-table-wrapper:hover .lovpen-table-info-btn,
+	.lovpen-table-wrapper:focus-within .lovpen-table-copy-btn,
+	.lovpen-table-wrapper:focus-within .lovpen-table-copy-img-btn,
+	.lovpen-table-wrapper:focus-within .lovpen-table-upload-btn,
+	.lovpen-table-wrapper:focus-within .lovpen-table-info-btn {
+		opacity: 1;
+		pointer-events: auto;
 	}
 
 	/* ===================================

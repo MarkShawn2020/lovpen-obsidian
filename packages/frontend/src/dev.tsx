@@ -5,7 +5,7 @@ import { JotaiProvider } from './providers/JotaiProvider'
 import { logger } from '../../shared/src/logger'
 import { webAdapter } from './adapters/web-adapter'
 import { domToPng } from 'modern-screenshot'
-import { findScreenshotElement, applyCodeBlockScale } from '@lovpen/shared'
+import { LOVPEN_WECHAT_COPY_ROOT_SELECTOR, findScreenshotElement, applyCodeBlockScale, extractWechatClipboardHTML } from '@lovpen/shared'
 // 🔑 使用 ?inline 导入编译后的 CSS 字符串（供 Shadow DOM 使用）
 import compiledCSS from './index.css?inline'
 import './index.css'
@@ -58,7 +58,7 @@ const LovpenReactLib: ExternalReactLib = {
       shadowContainer.style.cssText = `
         width: 100%;
         height: 100%;
-        background-color: #ffffff !important;
+        background-color: transparent !important;
         color: #1a1a1a !important;
         --background: #ffffff;
         --foreground: #1a1a1a;
@@ -199,7 +199,7 @@ if (rootElement) {
       expandedAccordionSections: [],
       showStyleUI: true,
       personalInfo: {
-        name: 'LovPen Web',
+        name: 'Lovpen Web',
         avatar: { type: 'default' as const },
         bio: '基于 Web 的 Markdown 格式化工具',
         email: '',
@@ -208,7 +208,7 @@ if (rootElement) {
     },
     articleHTML: `
       <div class="lovpen">
-        <h1>欢迎使用 LovPen Web 版</h1>
+        <h1>欢迎使用 Lovpen Web 版</h1>
         <p>这是一个独立的 Web 应用，可以将 Markdown 格式化并分发到多个平台。</p>
         <h2>主要功能</h2>
         <ul>
@@ -217,7 +217,7 @@ if (rootElement) {
           <li>多平台分发</li>
         </ul>
         <h2>代码示例</h2>
-        <pre><code class="language-javascript">console.log('Hello, LovPen!');</code></pre>
+        <pre><code class="language-javascript">console.log('Hello, Lovpen!');</code></pre>
       </div>
     `,
     cssContent: 'body { font-family: system-ui; padding: 20px; }',
@@ -310,6 +310,7 @@ if (rootElement) {
           const originalDataUrl = await domToPng(articleElement, {
             quality: 1,
             scale: 2, // 2倍分辨率，提高清晰度
+            backgroundColor: null,
           });
           logger.debug('🖼️ [图片复制] 截图完成，dataUrl 长度:', originalDataUrl.length);
 
@@ -351,10 +352,6 @@ if (rootElement) {
             throw new Error('无法创建 Canvas 上下文');
           }
 
-          // 填充白色背景
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-
           // 绘制截图，添加 padding
           ctx.drawImage(img, padding, padding);
           logger.debug('🖼️ [图片复制] 绘制完成');
@@ -382,12 +379,20 @@ if (rootElement) {
         } else {
           // HTML 复制模式
           const articleElement = document.querySelector('.lovpen');
-          if (!articleElement) {
+          const wechatCopyRoot = document.querySelector(LOVPEN_WECHAT_COPY_ROOT_SELECTOR);
+          const wechatRenderer = wechatCopyRoot?.querySelector('.lovpen-renderer') || document.querySelector('.lovpen-renderer');
+          const copyElement = mode === 'wechat' ? (wechatRenderer || wechatCopyRoot || articleElement) : articleElement;
+          if (!copyElement) {
             new webAdapter.Notice('未找到文章内容');
             return;
           }
 
-          const htmlContent = articleElement.outerHTML;
+          const htmlContent = mode === 'wechat'
+            ? extractWechatClipboardHTML(copyElement, copyElement.outerHTML, {
+              styleSourceElement: copyElement,
+              backgroundSourceElement: wechatCopyRoot || copyElement
+            })
+            : copyElement.outerHTML;
 
           await navigator.clipboard.write([new ClipboardItem({
             'text/html': new Blob([htmlContent], { type: 'text/html' }),

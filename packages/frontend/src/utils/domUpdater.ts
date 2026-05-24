@@ -41,6 +41,14 @@ class DOMUpdater {
   }
 
   /**
+   * 触发文章增强层刷新，例如代码块/表格的悬浮按钮。
+   * 用于内容 HTML 未变化，但外部命令式样式调整后需要重建交互层的场景。
+   */
+  refreshEnhancements() {
+    this.onUpdateCallbacks.forEach(cb => cb());
+  }
+
+  /**
    * 检查是否已准备好（容器已注册）
    */
   isReady(): boolean {

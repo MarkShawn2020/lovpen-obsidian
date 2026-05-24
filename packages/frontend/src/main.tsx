@@ -52,11 +52,11 @@ const LovpenReactLib: LovpenReactLib = {
 
 			// 🔑 使用内联样式直接设置，确保最高优先级
 			// CSS 变量会穿透 Shadow DOM，所以必须在这里显式覆盖
-			shadowContainer.style.cssText = `
-				width: 100%;
-				height: 100%;
-				background-color: #ffffff !important;
-				color: #1a1a1a !important;
+				shadowContainer.style.cssText = `
+					width: 100%;
+					height: 100%;
+					background-color: transparent !important;
+					color: #1a1a1a !important;
 				--background: #ffffff;
 				--foreground: #1a1a1a;
 				--background-primary: #ffffff;

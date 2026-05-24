@@ -67,6 +67,18 @@ export const defaultSettings: ViteReactSettings = {
 	zenmuxApiKey: '',
 	zenmuxModel: '',
 	// Other settings
+	scaleCodeBlockInImage: true,
+	hideFirstHeading: false,
+	showCoverInArticle: true,
+	enableLinkFootnotes: true,
+	enableImageCaption: true,
+	enableToc: false,
+	tocRenderMode: 'link',
+	tocMarkerStyle: 'bullet',
+	tocMinLevel: 2,
+	tocMaxLevel: 4,
+	tocTitle: '目录',
+	linkFootnotesSkipInternalAnchors: true,
 	cloudStorage: defaultCloudStorageSettings
 };
 

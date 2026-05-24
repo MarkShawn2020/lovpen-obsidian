@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/images/cover.png" alt="LovPen Cover" width="100%">
+  <img src="docs/images/cover.png" alt="Lovpen Cover" width="100%">
 </p>
 
 <h1 align="center">
   <img src="assets/logo.svg" width="32" height="32" alt="Logo" align="top">
-  LovPen
+  Lovpen
 </h1>
 
 <p align="center">
@@ -20,9 +20,9 @@
 
 ---
 
-LovPen transforms your Obsidian markdown notes into professionally formatted content for multi-platform distribution.
+Lovpen transforms your Obsidian markdown notes into professionally formatted content for multi-platform distribution.
 
-![LovPen Preview](packages/assets/images/screenshot.jpg)
+![Lovpen Preview](packages/assets/images/screenshot.jpg)
 
 ## Features
 
@@ -72,7 +72,7 @@ pnpm build
 
 ## Usage
 
-1. **Open Preview**: `Cmd/Ctrl+P` → "LovPen: Preview"
+1. **Open Preview**: `Cmd/Ctrl+P` → "Lovpen: Preview"
 2. **Customize**: Select theme, adjust settings
 3. **Distribute**: Copy or auto-publish to platforms
 

@@ -1,0 +1,19 @@
+{
+	"installCommand": "pnpm install --frozen-lockfile",
+	"buildCommand": "pnpm --dir packages/frontend build:web",
+	"outputDirectory": "packages/frontend/dist-web",
+	"env": {
+		"VITE_SUPABASE_URL": "https://nouchjcfeoobplxkwasg.supabase.co",
+		"VITE_SUPABASE_PUBLISHABLE_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5vdWNoamNmZW9vYnBseGt3YXNnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjYxNjI1OTMsImV4cCI6MjA4MTczODU5M30.P3A_AoAjp0EXIafeBBeqp972h_lO7oXjbKgu0OdMsjA"
+	},
+	"rewrites": [
+		{
+			"source": "/supabase/:path*",
+			"destination": "https://nouchjcfeoobplxkwasg.supabase.co/:path*"
+		},
+		{
+			"source": "/(.*)",
+			"destination": "/"
+		}
+	]
+}

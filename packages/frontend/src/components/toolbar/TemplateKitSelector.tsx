@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import {Badge} from '../ui/badge';
 
+const HIDDEN_TEMPLATE_KIT_IDS = new Set(['raw']);
+
 interface TemplateKitSelectorProps {
 	settings: ViteReactSettings;
 	onKitApply?: (kitId: string) => void;
@@ -53,14 +55,15 @@ export const TemplateKitSelector: React.FC<TemplateKitSelectorProps> = ({
 		try {
 			setLoading(true);
 			setError('');
-			if (window.lovpenReactAPI?.loadTemplateKits) {
-				const loaded = await window.lovpenReactAPI.loadTemplateKits() as Template[];
-				setTemplates(loaded);
-				// 初始化时匹配当前设置对应的模板
-				const match = loaded.find(t =>
-					t.theme === settings.defaultStyle &&
-					t.codeHighlight === settings.defaultHighlight
-				);
+				if (window.lovpenReactAPI?.loadTemplateKits) {
+					const loaded = await window.lovpenReactAPI.loadTemplateKits() as Template[];
+					const visibleTemplates = loaded.filter((template) => !HIDDEN_TEMPLATE_KIT_IDS.has(template.id));
+					setTemplates(visibleTemplates);
+					// 初始化时匹配当前设置对应的模板
+					const match = visibleTemplates.find(t =>
+						t.theme === settings.defaultStyle &&
+						t.codeHighlight === settings.defaultHighlight
+					);
 				if (match) setActiveTemplateId(match.id);
 			} else {
 				throw new Error('Template API not available');

@@ -1,5 +1,6 @@
 // 导入全局API类型定义
 import './types/global';
+import type {PreviewRenderPluginSetting} from '@lovpen/shared';
 
 export type {LovpenReactAPI} from './types/global';
 
@@ -45,6 +46,7 @@ export interface AIModel {
 // Template types (simplified)
 export type {Template} from '@lovpen/shared';
 export type {Template as TemplateKit} from '@lovpen/shared';
+export type {PreviewRenderPluginSetting} from '@lovpen/shared';
 
 
 // Cloud Storage Settings (Qiniu)
@@ -113,6 +115,16 @@ export interface ViteReactSettings {
 	scaleCodeBlockInImage?: boolean; // 复制为图片时是否缩放溢出的代码块
 	hideFirstHeading?: boolean; // 是否隐藏一级标题
 	showCoverInArticle?: boolean; // 封面（若有）是否显示在文章开头
+	enableLinkFootnotes?: boolean; // 是否将超链接转换为尾注
+	enableImageCaption?: boolean; // 是否使用图片 alt 生成 caption
+	enableToc?: boolean; // 是否生成文章目录
+	previewRenderPlugins?: PreviewRenderPluginSetting[]; // 预览渲染插件顺序
+	tocRenderMode?: 'text' | 'link'; // 目录渲染形式
+	tocMarkerStyle?: 'bullet' | 'number'; // 目录序号形式
+	tocMinLevel?: number; // 目录起始标题级别
+	tocMaxLevel?: number; // 目录结束标题级别
+	tocTitle?: string; // 目录开头内容
+	linkFootnotesSkipInternalAnchors?: boolean; // 超链接转尾注时是否跳过站内锚点
 	// Cloud Storage settings
 	cloudStorage?: CloudStorageSettings;
 }
@@ -164,12 +176,15 @@ export interface RemarkPluginData {
 // Article info interface
 export interface ArticleInfoData {
 	author: string;
+	authorAvatar?: AvatarConfig;
 	publishDate: string;
 	articleTitle: string;
 	articleSubtitle: string;
 	episodeNum: string;
 	seriesName: string;
 	tags: string[];
+	summary: string;
+	recommendation: string;
 }
 
 // Persistent storage interfaces
@@ -263,6 +278,7 @@ export interface LovpenReactProps {
 	onPersonalInfoChange?: (info: PersonalInfo) => void;
 	onSettingsChange?: (settings: Partial<ViteReactSettings>) => void;
 	onWidthChange?: (width: number) => void;
+	showAppIdentity?: boolean;
 }
 
 // Shadow DOM mount options

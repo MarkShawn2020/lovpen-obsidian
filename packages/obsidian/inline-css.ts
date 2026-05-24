@@ -93,6 +93,71 @@ ul {
   list-style-type: disc;
 }
 
+.lovpen-toc {
+  margin: 1.5em 0 2em;
+}
+
+.lovpen-toc-title {
+  font-weight: 600;
+  margin-bottom: 0.75em;
+}
+
+.lovpen-toc-list {
+  padding-left: 1.25em;
+  margin: 0;
+}
+
+.lovpen-toc-list-bullet {
+  list-style: disc;
+}
+
+.lovpen-toc-list-number {
+  list-style: decimal;
+}
+
+.lovpen-image-figure {
+  margin: 1.25em 0;
+  text-align: center;
+}
+
+.lovpen-renderer .lovpen-image-figure,
+.lovpen-renderer .lovpen-image-figure a,
+.lovpen-renderer .lovpen-image-caption {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.lovpen-image-figure img {
+  display: block;
+  margin: 0 auto;
+}
+
+.lovpen-renderer .lovpen-image-figure img {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.lovpen-image-caption {
+  margin-top: 0.5em;
+  color: #888;
+  font-size: 0.9em;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.lovpen-toc-item {
+  margin: 0.35em 0;
+  line-height: 1.5;
+}
+
+.lovpen-toc-level-3 {
+  padding-left: 1em;
+}
+
+.lovpen-toc-level-4 {
+  padding-left: 2em;
+}
+
 .note-svg-icon {
   min-width: 24px;
   height: 24px;

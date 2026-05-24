@@ -1,11 +1,102 @@
-import React, { useRef, useEffect, memo, useMemo } from 'react';
+import React, { useRef, useEffect, memo } from 'react';
 import { domToPng } from 'modern-screenshot';
 import { domUpdater } from '../utils/domUpdater';
-import { useAtomValue } from 'jotai';
-import { settingsAtom } from '../store/atoms';
 
 interface ArticleRendererProps {
   html: string;
+}
+
+const COPY_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+const IMAGE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+const INFO_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+const SUCCESS_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
+const CODE_ACTION_SELECTOR = '.lovpen-code-copy-btn, .lovpen-code-copy-img-btn, .lovpen-code-upload-btn, .lovpen-code-info-btn, .lovpen-code-info-tooltip';
+const TABLE_ACTION_SELECTOR = '.lovpen-table-copy-btn, .lovpen-table-copy-img-btn, .lovpen-table-upload-btn, .lovpen-table-info-btn, .lovpen-table-info-tooltip';
+const IMAGE_SURFACE_SELECTOR = 'img, picture, figure, .lovpen-image-figure, .lovpen-image-figure a, .lovpen-image-caption';
+
+function clearSurfaceBackground(element: HTMLElement | null | undefined) {
+  if (!element) return;
+
+  element.style.setProperty('background', 'transparent', 'important');
+  element.style.setProperty('background-color', 'transparent', 'important');
+  element.style.setProperty('background-image', 'none', 'important');
+}
+
+function isImageOnlyElement(element: Element): boolean {
+  const allowedTags = new Set(['IMG', 'PICTURE', 'FIGURE']);
+  if (allowedTags.has(element.tagName)) return true;
+
+  const imageShellTags = new Set(['A', 'P', 'DIV', 'SPAN', 'CENTER']);
+  if (imageShellTags.has(element.tagName)) {
+    return Array.from(element.childNodes).every((node) =>
+      node.nodeType === Node.TEXT_NODE
+        ? !node.textContent?.trim()
+        : node.nodeType === Node.ELEMENT_NODE && isImageOnlyElement(node as Element)
+    );
+  }
+
+  return false;
+}
+
+function clearRenderedImageBackgrounds(container: HTMLElement) {
+  container.querySelectorAll<HTMLElement>(IMAGE_SURFACE_SELECTOR).forEach(clearSurfaceBackground);
+
+  container.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
+    image.style.setProperty('mix-blend-mode', 'multiply', 'important');
+
+    let current = image.parentElement;
+    while (
+      current &&
+      current !== container &&
+      !current.matches('#article-section, .lovpen, .lovpen-renderer')
+    ) {
+      if (!isImageOnlyElement(current)) break;
+      clearSurfaceBackground(current);
+      current = current.parentElement;
+    }
+  });
+}
+
+function positionFloatingTooltip(btn: HTMLButtonElement, tooltip: HTMLDivElement) {
+  const margin = 8;
+  const rect = btn.getBoundingClientRect();
+  const tooltipWidth = tooltip.offsetWidth;
+  const tooltipHeight = tooltip.offsetHeight;
+  const left = Math.max(margin, Math.min(rect.right - tooltipWidth, window.innerWidth - tooltipWidth - margin));
+  const top = Math.max(margin, Math.min(rect.bottom + margin, window.innerHeight - tooltipHeight - margin));
+
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+  tooltip.style.visibility = 'visible';
+}
+
+function applyFloatingButtonStyle(btn: HTMLButtonElement, right: number) {
+  Object.assign(btn.style, {
+    position: 'absolute',
+    top: '8px',
+    right: `${right}px`,
+    padding: '6px',
+    borderRadius: '4px',
+    border: 'none',
+    cursor: 'pointer',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    color: 'rgba(255,255,255,0.8)',
+    transition: 'all 0.2s',
+    zIndex: '20',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+  });
+
+  btn.addEventListener('mouseenter', () => {
+    btn.style.backgroundColor = 'rgba(0,0,0,0.5)';
+    btn.style.color = '#fff';
+  });
+
+  btn.addEventListener('mouseleave', () => {
+    btn.style.backgroundColor = 'rgba(0,0,0,0.3)';
+    btn.style.color = 'rgba(255,255,255,0.8)';
+  });
 }
 
 /**
@@ -15,7 +106,7 @@ function createCopyButton(codeElement: HTMLElement): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.className = 'lovpen-code-copy-btn';
   btn.title = '复制代码';
-  btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+  btn.innerHTML = COPY_ICON;
 
   Object.assign(btn.style, {
     position: 'absolute',
@@ -51,7 +142,7 @@ function createCopyButton(codeElement: HTMLElement): HTMLButtonElement {
       btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
       btn.title = '已复制';
       setTimeout(() => {
-        btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+        btn.innerHTML = COPY_ICON;
         btn.title = '复制代码';
       }, 2000);
     } catch (err) {
@@ -110,7 +201,7 @@ function createCopyAsImageButton(preElement: HTMLElement): HTMLButtonElement {
       const clone = preElement.cloneNode(true) as HTMLElement;
 
       // 移除克隆元素中的按钮
-      clone.querySelectorAll('.lovpen-code-copy-btn, .lovpen-code-copy-img-btn').forEach(el => el.remove());
+      clone.querySelectorAll(CODE_ACTION_SELECTOR).forEach(el => el.remove());
 
       // 如果有 zoom，在克隆元素上移除并展开
       if (hasZoom) {
@@ -229,8 +320,93 @@ function extractTableMarkdown(tableElement: HTMLElement): string {
 
 const UPLOAD_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`;
 const LOADING_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="animate-spin"><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.76" y2="7.76"/><line x1="16.24" y1="16.24" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.76" y2="16.24"/><line x1="16.24" y1="7.76" x2="19.07" y2="4.93"/></svg>`;
-const SUCCESS_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
 const ERROR_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`;
+
+/**
+ * 创建复制表格 Markdown 按钮（原生 DOM）
+ */
+function createTableCopyButton(tableElement: HTMLElement): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = 'lovpen-table-copy-btn';
+  btn.title = '复制表格';
+  btn.innerHTML = COPY_ICON;
+  applyFloatingButtonStyle(btn, 8);
+
+  btn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(extractTableMarkdown(tableElement));
+      btn.innerHTML = SUCCESS_ICON;
+      btn.title = '已复制';
+      setTimeout(() => {
+        btn.innerHTML = COPY_ICON;
+        btn.title = '复制表格';
+      }, 2000);
+    } catch (err) {
+      console.error('Failed to copy table:', err);
+    }
+  });
+
+  return btn;
+}
+
+/**
+ * 创建表格信息按钮（原生 DOM）
+ */
+function createTableInfoButton(tableElement: HTMLElement): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.className = 'lovpen-table-info-btn';
+  btn.title = '查看信息';
+  btn.innerHTML = INFO_ICON;
+  applyFloatingButtonStyle(btn, 104);
+
+  let tooltip: HTMLDivElement | null = null;
+
+  const showTooltip = () => {
+    if (tooltip) return;
+
+    const rows = tableElement.querySelectorAll('tr').length;
+    const firstRow = tableElement.querySelector('tr');
+    const columns = firstRow?.querySelectorAll('th, td').length ?? 0;
+    const cells = tableElement.querySelectorAll('th, td').length;
+
+    tooltip = document.createElement('div');
+    tooltip.className = 'lovpen-table-info-tooltip';
+    tooltip.innerHTML = `
+      <div style="font-weight:600;margin-bottom:6px;border-bottom:1px solid rgba(255,255,255,0.2);padding-bottom:4px;">表格信息</div>
+      <div style="display:flex;justify-content:space-between;gap:16px;"><span>行数</span><span>${rows}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:16px;"><span>列数</span><span>${columns}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:16px;"><span>单元格</span><span>${cells}</span></div>
+    `;
+
+    Object.assign(tooltip.style, {
+      position: 'fixed',
+      padding: '8px 12px',
+      borderRadius: '6px',
+      backgroundColor: 'rgba(0,0,0,0.85)',
+      color: '#fff',
+      fontSize: '12px',
+      lineHeight: '1.6',
+      zIndex: '9999',
+      minWidth: '120px',
+      boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+      visibility: 'hidden',
+      pointerEvents: 'none',
+    });
+
+    document.body.appendChild(tooltip);
+    positionFloatingTooltip(btn, tooltip);
+  };
+
+  const hideTooltip = () => {
+    tooltip?.remove();
+    tooltip = null;
+  };
+
+  btn.addEventListener('mouseenter', showTooltip);
+  btn.addEventListener('mouseleave', hideTooltip);
+
+  return btn;
+}
 
 /**
  * 创建表格上传为图片按钮（原生 DOM，不绑定 click — 由事件委托处理）
@@ -245,7 +421,7 @@ function createTableUploadAsImageButton(tableIndex: number): HTMLButtonElement {
   Object.assign(btn.style, {
     position: 'absolute',
     top: '8px',
-    right: '40px',
+    right: '72px',
     padding: '6px',
     borderRadius: '4px',
     border: 'none',
@@ -298,7 +474,7 @@ async function handleTableUploadClick(btn: HTMLButtonElement, container: HTMLEle
 
     // 临时隐藏按钮
     const wrapper = liveTable.closest('.lovpen-table-wrapper');
-    const allBtns = wrapper?.querySelectorAll('.lovpen-table-copy-img-btn, .lovpen-table-upload-btn');
+    const allBtns = wrapper?.querySelectorAll(TABLE_ACTION_SELECTOR);
     allBtns?.forEach(b => (b as HTMLElement).style.display = 'none');
 
     // 临时移除高度限制，确保截图完整（直接截图 live table 保留样式）
@@ -380,12 +556,12 @@ function createTableCopyAsImageButton(tableElement: HTMLElement): HTMLButtonElem
   btn.className = 'lovpen-table-copy-img-btn';
   btn.title = '复制为图片';
   // 图片图标
-  btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+  btn.innerHTML = IMAGE_ICON;
 
   Object.assign(btn.style, {
     position: 'absolute',
     top: '8px',
-    right: '8px',
+    right: '40px',
     padding: '6px',
     borderRadius: '4px',
     border: 'none',
@@ -412,7 +588,7 @@ function createTableCopyAsImageButton(tableElement: HTMLElement): HTMLButtonElem
   btn.addEventListener('click', async () => {
     try {
       // 临时隐藏按钮
-      const btns = tableElement.parentElement?.querySelectorAll('.lovpen-table-copy-img-btn, .lovpen-table-upload-btn');
+      const btns = tableElement.parentElement?.querySelectorAll(TABLE_ACTION_SELECTOR);
       btns?.forEach(b => (b as HTMLElement).style.display = 'none');
 
       // 直接截图原始表格（避免克隆导致的样式丢失问题）
@@ -436,7 +612,7 @@ function createTableCopyAsImageButton(tableElement: HTMLElement): HTMLButtonElem
       btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`;
       btn.title = '已复制';
       setTimeout(() => {
-        btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>`;
+        btn.innerHTML = IMAGE_ICON;
         btn.title = '复制为图片';
       }, 2000);
     } catch (err) {
@@ -456,7 +632,7 @@ function createInfoButton(codeElement: HTMLElement): HTMLButtonElement {
   btn.className = 'lovpen-code-info-btn';
   btn.title = '查看信息';
   // info 图标
-  btn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>`;
+  btn.innerHTML = INFO_ICON;
 
   Object.assign(btn.style, {
     position: 'absolute',
@@ -513,21 +689,24 @@ function createInfoButton(codeElement: HTMLElement): HTMLButtonElement {
     `;
 
     Object.assign(tooltip.style, {
-      position: 'absolute',
-      top: '36px',
-      right: '104px',
+      position: 'fixed',
       padding: '8px 12px',
       borderRadius: '6px',
       backgroundColor: 'rgba(0,0,0,0.85)',
       color: '#fff',
       fontSize: '12px',
       lineHeight: '1.6',
-      zIndex: '30',
+      zIndex: '9999',
       minWidth: '120px',
+      maxWidth: '240px',
+      wordBreak: 'break-word',
       boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+      visibility: 'hidden',
+      pointerEvents: 'none',
     });
 
-    btn.parentElement?.appendChild(tooltip);
+    document.body.appendChild(tooltip);
+    positionFloatingTooltip(btn, tooltip);
   };
 
   const hideTooltip = () => {
@@ -596,7 +775,7 @@ function createUploadAsImageButton(preElement: HTMLElement, codeElement: HTMLEle
 
       // 克隆元素截图
       const clone = preElement.cloneNode(true) as HTMLElement;
-      clone.querySelectorAll('.lovpen-code-copy-btn, .lovpen-code-copy-img-btn, .lovpen-code-upload-btn, .lovpen-code-info-btn, .lovpen-code-info-tooltip').forEach(el => el.remove());
+      clone.querySelectorAll(CODE_ACTION_SELECTOR).forEach(el => el.remove());
 
       // 处理 zoom
       const zoomValue = preElement.style.getPropertyValue('zoom');
@@ -680,29 +859,6 @@ function createUploadAsImageButton(preElement: HTMLElement, codeElement: HTMLEle
 export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const isInitialized = useRef(false);
-  const settings = useAtomValue(settingsAtom);
-
-  // 根据设置决定是否在文章开头显示封面
-  const finalHtml = useMemo(() => {
-    if (settings.showCoverInArticle === false) {
-      return html;
-    }
-    try {
-      const coverData = localStorage.getItem('cover-designer-preview-1');
-      if (coverData) {
-        const parsed = JSON.parse(coverData);
-        const cover = parsed?.covers?.[0];
-        if (cover?.imageUrl) {
-          // 使用 p>img 结构，与 markdown 渲染的图片一致
-          const coverHtml = `<p><img src="${cover.imageUrl}" alt="封面" /></p>`;
-          return coverHtml + html;
-        }
-      }
-    } catch {
-      // 忽略解析错误
-    }
-    return html;
-  }, [html, settings.showCoverInArticle]);
 
   useEffect(() => {
     if (containerRef.current) {
@@ -732,8 +888,11 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
       const container = containerRef.current;
       if (!container) return;
 
+      clearRenderedImageBackgrounds(container);
+
       // 清理旧按钮和 tooltip
-      container.querySelectorAll('.lovpen-code-copy-btn, .lovpen-code-copy-img-btn, .lovpen-code-upload-btn, .lovpen-code-info-btn, .lovpen-code-info-tooltip, .lovpen-table-copy-img-btn, .lovpen-table-upload-btn').forEach(el => el.remove());
+      container.querySelectorAll(`${CODE_ACTION_SELECTOR}, ${TABLE_ACTION_SELECTOR}`).forEach(el => el.remove());
+      document.querySelectorAll('.lovpen-code-info-tooltip, .lovpen-table-info-tooltip').forEach(el => el.remove());
 
       // 处理代码块
       const preElements = container.querySelectorAll('pre');
@@ -742,8 +901,9 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
         const code = pre.querySelector('code');
         if (!code) return;
 
-        // 设置 pre 为 relative 定位
-        (pre as HTMLElement).style.position = 'relative';
+	        // 设置 pre 为 relative 定位
+	        (pre as HTMLElement).style.position = 'relative';
+	        (pre as HTMLElement).classList.add('lovpen-code-action-wrapper');
 
         // 创建并添加按钮（从右到左：复制代码、复制为图片、上传为图片、查看信息）
         const copyBtn = createCopyButton(code as HTMLElement);
@@ -776,12 +936,16 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
           wrapper.appendChild(table);
         }
 
-        // 创建并添加按钮（从右到左：复制为图片、上传为图片）
-        const imgBtn = createTableCopyAsImageButton(table as HTMLElement);
-        const uploadBtn = createTableUploadAsImageButton(tableIndex);
-        wrapper.appendChild(uploadBtn);
-        wrapper.appendChild(imgBtn);
-      });
+	        // 创建并添加按钮（从右到左：复制表格、复制为图片、上传为图片、查看信息）
+	        const copyBtn = createTableCopyButton(table as HTMLElement);
+	        const imgBtn = createTableCopyAsImageButton(table as HTMLElement);
+	        const uploadBtn = createTableUploadAsImageButton(tableIndex);
+	        const infoBtn = createTableInfoButton(table as HTMLElement);
+	        wrapper.appendChild(infoBtn);
+	        wrapper.appendChild(uploadBtn);
+	        wrapper.appendChild(imgBtn);
+	        wrapper.appendChild(copyBtn);
+	      });
     };
 
     // 事件委托：在稳定的 container 上监听表格上传按钮点击
@@ -809,7 +973,13 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
     };
   }, [html]);
 
-  return <div ref={containerRef} dangerouslySetInnerHTML={{ __html: finalHtml }} />;
+  return (
+    <div
+      ref={containerRef}
+      style={{background: 'transparent'}}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 });
 
 ArticleRenderer.displayName = 'ArticleRenderer';

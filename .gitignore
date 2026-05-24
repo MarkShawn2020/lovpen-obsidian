@@ -8,6 +8,9 @@ dist
 
 # npm
 node_modules
+.env
+.env.*
+!.env.example
 
 # Don't include the compiled main.js file in the repo.
 # They should be uploaded to GitHub releases instead.
@@ -24,3 +27,5 @@ data.json
 .turbo
 vite.config.ts.timestamp*
 *.zip
+.vercel
+supabase/.temp

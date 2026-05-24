@@ -528,7 +528,7 @@ async function analyzeWithOpenRouter(
 			'Authorization': `Bearer ${settings.openRouterApiKey}`,
 			'Content-Type': 'application/json',
 			'HTTP-Referer': 'https://obsidian.md',
-			'X-Title': 'LovPen Obsidian Plugin'
+			'X-Title': 'Lovpen Obsidian Plugin'
 		},
 		body: JSON.stringify({
 			model: settings.openRouterModel,
@@ -727,7 +727,7 @@ async function testOpenRouterConnection(settings: ViteReactSettings): Promise<vo
 			'Authorization': `Bearer ${settings.openRouterApiKey}`,
 			'Content-Type': 'application/json',
 			'HTTP-Referer': 'https://obsidian.md',
-			'X-Title': 'LovPen Obsidian Plugin'
+			'X-Title': 'Lovpen Obsidian Plugin'
 		},
 		body: JSON.stringify({
 			model: settings.openRouterModel,

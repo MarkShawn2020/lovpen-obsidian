@@ -1,4 +1,4 @@
-# LovPen 架构文档
+# Lovpen 架构文档
 
 ## 架构理念：Frontend (React) + Platform (Obsidian/Web) 分离
 

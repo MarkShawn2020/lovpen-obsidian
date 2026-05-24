@@ -2,6 +2,7 @@ import {NMPSettings} from "../../settings";
 import {BasePluginManager} from "./base-plugin-manager";
 import {PluginConfigManager, UniversalPluginConfig, UniversalPluginMetaConfig} from "./plugin-config-manager";
 
+import {applyPreviewRenderPlugins} from "@lovpen/shared";
 import {logger} from "@lovpen/shared/src/logger";
 import postcss from 'postcss'
 // @ts-ignore - postcss-custom-properties doesn't have TypeScript declarations
@@ -154,8 +155,15 @@ export class UnifiedPluginManager extends BasePluginManager<IUnifiedPlugin> {
 		}
 
 		let appliedPluginCount = 0;
+		let appliedPreviewRenderPlugins = false;
 
 		let result = htmlPlugins.reduce((processedHtml, plugin, index) => {
+			if (plugin.getName() === "微信公众号适配插件" && !appliedPreviewRenderPlugins) {
+				processedHtml = applyPreviewRenderPlugins(processedHtml, settings);
+				appliedPreviewRenderPlugins = true;
+				logger.debug("已应用预览渲染插件");
+			}
+
 			if (plugin.isEnabled()) {
 				logger.debug(`应用HTML插件: ${plugin.getName()}`);
 				appliedPluginCount++;
@@ -167,6 +175,11 @@ export class UnifiedPluginManager extends BasePluginManager<IUnifiedPlugin> {
 				return processedHtml;
 			}
 		}, html);
+
+		if (!appliedPreviewRenderPlugins) {
+			result = applyPreviewRenderPlugins(result, settings);
+			logger.debug("已应用预览渲染插件");
+		}
 
 		// CSS后处理: 在微信模式下，处理插件生成的内联样式中的CSS变量
 		// 这必须在所有HTML插件处理之后执行，因为插件可能生成包含CSS变量的内联样式

@@ -23,7 +23,7 @@ class Logger {
 		
 		// 使用全局配置，但允许实例覆盖
 		this.level = options.level || config.level;
-		this.prefix = options.prefix || 'LovPen';
+		this.prefix = options.prefix || 'Lovpen';
 		this.timestamp = options.timestamp ?? config.timestamp;
 	}
 

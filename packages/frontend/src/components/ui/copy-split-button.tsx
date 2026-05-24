@@ -13,6 +13,7 @@ interface CopySplitButtonProps {
 	onCopy: (option: CopyOption) => void;
 	currentOption?: CopyOption;
 	className?: string;
+	iconOnly?: boolean;
 }
 
 // 预设的复制选项
@@ -58,7 +59,8 @@ export const COPY_OPTIONS: CopyOption[] = [
 export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	onCopy,
 	currentOption,
-	className = ''
+	className = '',
+	iconOnly = false
 }) => {
 	const [selectedOption, setSelectedOption] = useState<CopyOption>(currentOption || COPY_OPTIONS[0]);
 
@@ -83,17 +85,23 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 			<Button
 				onClick={handleMainClick}
 				size="sm"
-				className="rounded-r-none border-r-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 transition-all hover:bg-[#D97757] hover:text-white hover:scale-105 hover:shadow-md hover:border-[#D97757] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50 focus:ring-offset-2"
+				className={`${iconOnly ? 'w-8 px-0' : ''} rounded-r-none border-r-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 transition-all hover:bg-[#D97757] hover:text-white hover:scale-105 hover:shadow-md hover:border-[#D97757] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50 focus:ring-offset-2`}
 				title={selectedOption.id === 'pdf' ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
 			>
-				<span className="mr-1.5">{selectedOption.icon}</span>
-				{selectedOption.id === 'pdf' ? '导出' : '复制'}
+				<span className={iconOnly ? '' : 'mr-1.5'}>{selectedOption.icon}</span>
+				{iconOnly ? (
+					<span className="sr-only">{selectedOption.id === 'pdf' ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
+				) : (
+					selectedOption.id === 'pdf' ? '导出' : '复制'
+				)}
 			</Button>
 
 			{/* Select 下拉菜单 */}
 			<Select value="" onValueChange={handleValueChange}>
 				<SelectTrigger
 					size="sm"
+					title="选择复制格式"
+					aria-label="选择复制格式"
 					className="w-8 rounded-l-none px-1 border-l-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 hover:bg-[#D97757] hover:text-white hover:border-[#D97757]"
 				>
 					<SelectValue/>

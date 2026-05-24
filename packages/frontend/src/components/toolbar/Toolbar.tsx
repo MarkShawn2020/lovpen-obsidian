@@ -1,6 +1,4 @@
 import React, {useEffect, useState} from "react";
-import packageJson from "../../../package.json";
-import {TemplateKitSelector} from "./TemplateKitSelector";
 import {CoverDesigner} from "./CoverDesigner";
 import {LogsPanel} from "./LogsPanel";
 import {PlaygroundPanel} from "./PlaygroundPanel";
@@ -12,21 +10,13 @@ import {AISettings} from "../settings/AISettings";
 import {PersonalInfo, UnifiedPluginData, ViteReactSettings, CloudStorageSettings, defaultCloudStorageSettings, UploadedImage} from "../../types";
 import {CoverData} from "@/components/toolbar/CoverData";
 import {logger} from "../../../../shared/src/logger";
-import {FileText, Package, Plug, Zap, User, Bot, Globe, PanelLeft, PanelRight, Image, Palette, Menu, ChevronsLeft, Cloud, Eye, EyeOff, AlertCircle, ChevronDown, CheckCircle2, XCircle, Loader2, Upload, Trash2, Copy, ExternalLink, ImagePlus, Heading1} from "lucide-react";
+import {Plug, Zap, Cloud, Eye, EyeOff, AlertCircle, ChevronDown, CheckCircle2, XCircle, Loader2, Trash2, Copy, ExternalLink, ImagePlus} from "lucide-react";
 import {
 	getUploadedImages,
 	saveUploadedImages,
 	uploadToQiniu as qiniuUpload,
 	isCloudConfigComplete,
 } from "../../services/qiniuUpload";
-
-const LovpenLogo: React.FC<{className?: string}> = ({className}) => (
-	<svg viewBox="-127 -80 1240 1240" className={className} fill="currentColor">
-		<path d="M281.73,892.18V281.73C281.73,126.13,155.6,0,0,0l0,0v610.44C0,766.04,126.13,892.18,281.73,892.18z"/>
-		<path d="M633.91,1080V469.56c0-155.6-126.13-281.73-281.73-281.73l0,0v610.44C352.14,953.87,478.31,1080,633.91,1080L633.91,1080z"/>
-		<path d="M704.32,91.16L704.32,91.16v563.47l0,0c155.6,0,281.73-126.13,281.73-281.73S859.92,91.16,704.32,91.16z"/>
-	</svg>
-);
 
 const gradientStyle = (from: string, to: string) => ({
 	backgroundImage: `linear-gradient(135deg, ${from}, ${to})`,
@@ -544,15 +534,15 @@ const SectionLayout: React.FC<{
 	</div>
 );
 
+export type NavSection = 'preview' | 'article' | 'cover' | 'plugins' | 'playground' | 'logs' | 'cloud' | 'personal' | 'ai';
+export const NAV_SECTIONS: NavSection[] = ['preview', 'article', 'cover', 'plugins', 'playground', 'logs', 'cloud', 'personal', 'ai'];
+export const TOOLBAR_SECTION_STORAGE_KEY = 'lovpen-toolbar-section-v2';
+
 interface ToolbarProps {
 	settings: ViteReactSettings;
 	plugins: UnifiedPluginData[];
 	articleHTML: string;
-	onTemplateChange: (template: string) => void;
-	onThemeChange: (theme: string) => void;
-	onHighlightChange: (highlight: string) => void;
-	onThemeColorToggle: (enabled: boolean) => void;
-	onThemeColorChange: (color: string) => void;
+	previewContent?: React.ReactNode;
 	onRenderArticle: () => void;
 	onSaveSettings: () => void;
 	onPluginToggle?: (pluginName: string, enabled: boolean) => void;
@@ -560,24 +550,15 @@ interface ToolbarProps {
 	onArticleInfoChange?: (info: ArticleInfoData) => void;
 	onPersonalInfoChange?: (info: PersonalInfo) => void;
 	onSettingsChange?: (settings: Partial<ViteReactSettings>) => void;
-	onKitApply?: (kitId: string) => void;
-	onKitCreate?: (basicInfo: any) => void;
-	onKitDelete?: (kitId: string) => void;
-	onContentHiddenChange?: (hidden: boolean) => void;
-	onSidebarWidthChange?: (width: number) => void;
-	// 外层 toolbar 实际分配的总宽度（包含 sidebar），用于 content 区固定宽度避免 toggle 动画抖动
-	toolbarOuterWidth?: number;
+	activeSection: NavSection;
+	onSectionChange?: (section: NavSection) => void;
 }
 
 export const Toolbar: React.FC<ToolbarProps> = ({
 													settings,
 													plugins,
 													articleHTML,
-													onTemplateChange,
-													onThemeChange,
-													onHighlightChange,
-													onThemeColorToggle,
-													onThemeColorChange,
+													previewContent,
 													onRenderArticle,
 													onSaveSettings,
 													onPluginToggle,
@@ -585,93 +566,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 													onArticleInfoChange,
 													onPersonalInfoChange,
 													onSettingsChange,
-													onKitApply,
-													onKitCreate,
-													onKitDelete,
-													onContentHiddenChange,
-													onSidebarWidthChange,
-													toolbarOuterWidth,
+													activeSection,
+													onSectionChange,
 												}) => {
 
 	// 使用 useSettings hook 获取设置更新方法
 	const {settings: atomSettings, updateSettings, saveSettings} = useSettings(onSaveSettings, onPersonalInfoChange, onSettingsChange);
 
-	// 统一的导航状态 - 苹果风格侧边栏
-	type NavSection = 'article' | 'cover' | 'kits' | 'plugins' | 'playground' | 'logs' | 'cloud' | 'personal' | 'ai' | 'general';
-	const [activeSection, setActiveSection] = useState<NavSection>(() => {
-		try {
-			const saved = localStorage.getItem('lovpen-toolbar-section') as NavSection;
-			return saved || 'article';
-		} catch {
-			return 'article';
-		}
-	});
-
 	const handleSectionChange = (section: NavSection) => {
-		if (section === activeSection) {
-			// 再次点击当前选中的菜单：toggle 右侧内容区
-			const newHidden = !contentHidden;
-			setContentHidden(newHidden);
-			try {
-				localStorage.setItem('lovpen-content-hidden', String(newHidden));
-			} catch {}
-			return;
-		}
-		setActiveSection(section);
-		// 切换到不同菜单时确保内容区可见
-		if (contentHidden) {
-			setContentHidden(false);
-			try {
-				localStorage.setItem('lovpen-content-hidden', 'false');
-			} catch {}
-		}
-		try {
-			localStorage.setItem('lovpen-toolbar-section', section);
-		} catch {}
+		onSectionChange?.(section);
 	};
-
-	// 侧边栏展开/收起状态
-	const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(() => {
-		try {
-			const saved = localStorage.getItem('lovpen-sidebar-expanded');
-			return saved !== 'false'; // 默认展开
-		} catch {
-			return true;
-		}
-	});
-
-	const toggleSidebar = () => {
-		const newValue = !sidebarExpanded;
-		setSidebarExpanded(newValue);
-		try {
-			localStorage.setItem('lovpen-sidebar-expanded', String(newValue));
-		} catch {}
-	};
-
-	// 内容区显示/隐藏状态
-	const [contentHidden, setContentHidden] = useState<boolean>(() => {
-		try {
-			return localStorage.getItem('lovpen-content-hidden') === 'true';
-		} catch {
-			return false;
-		}
-	});
-
-	const toggleContent = () => {
-		const newValue = !contentHidden;
-		setContentHidden(newValue);
-		try {
-			localStorage.setItem('lovpen-content-hidden', String(newValue));
-		} catch {}
-	};
-
-	useEffect(() => {
-		onContentHiddenChange?.(contentHidden);
-	}, [contentHidden, onContentHiddenChange]);
-
-	useEffect(() => {
-		onSidebarWidthChange?.(sidebarExpanded ? 160 : 44);
-	}, [sidebarExpanded, onSidebarWidthChange]);
 
 	// 插件管理中的子tab状态
 	const [pluginTab, setPluginTab] = useState<string>(() => {
@@ -891,200 +795,30 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 		});
 	};
 
-	// 导航菜单配置
-	const navItems: {key: typeof activeSection; label: string; icon: React.ElementType; colorFrom: string; colorTo: string; group: 'content' | 'advanced' | 'settings'}[] = [
-		{key: 'article', label: '文章信息', icon: FileText, colorFrom: '#CC785C', colorTo: '#B86A4E', group: 'content'},
-		{key: 'cover', label: '封面设计', icon: Palette, colorFrom: '#B49FD8', colorTo: '#8B7CB8', group: 'content'},
-		{key: 'kits', label: '模板', icon: Palette, colorFrom: '#629A90', colorTo: '#4A7A70', group: 'content'},
-		{key: 'plugins', label: '插件管理', icon: Plug, colorFrom: '#97B5D5', colorTo: '#7095B5', group: 'content'},
-		{key: 'playground', label: '实验室', icon: ImagePlus, colorFrom: '#E8A87C', colorTo: '#C8885C', group: 'advanced'},
-		{key: 'logs', label: 'AI 日志', icon: FileText, colorFrom: '#87867F', colorTo: '#6A6A63', group: 'advanced'},
-		{key: 'cloud', label: '云存储', icon: Cloud, colorFrom: '#97B5D5', colorTo: '#7095B5', group: 'settings'},
-		{key: 'personal', label: '个人信息', icon: User, colorFrom: '#C2C07D', colorTo: '#A2A05D', group: 'settings'},
-		{key: 'ai', label: 'AI 设置', icon: Bot, colorFrom: '#CC785C', colorTo: '#AC583C', group: 'settings'},
-		{key: 'general', label: '通用', icon: Globe, colorFrom: '#87867F', colorTo: '#6A6A63', group: 'settings'},
-	];
-
 	try {
 		return (
 			<div
 				id="lovpen-toolbar-container"
-				className="h-full flex bg-[#F9F9F7] relative"
+				className="h-full w-full bg-[#F9F9F7] relative"
 				style={{
-					minWidth: contentHidden ? 0 : '328px',
+					minWidth: 0,
 					width: '100%',
 					maxWidth: '100%',
 					overflow: 'hidden',
 					boxSizing: 'border-box'
 				}}>
-				{/* 左侧导航栏 - macOS 系统偏好设置风格 */}
-				<div
-					className="bg-[#F0EEE6]/80 backdrop-blur-xl border-r border-[#E8E6DC] flex flex-col flex-shrink-0 transition-[width] duration-200 overflow-hidden"
-					style={{ width: sidebarExpanded ? 160 : 44 }}
-				>
-					{/* 顶部品牌区域 */}
-					<div
-						onClick={toggleSidebar}
-						className="h-10 border-b border-[#E8E6DC] flex items-center cursor-pointer hover:bg-[#E8E6DC]/80"
-						title={sidebarExpanded ? "收起菜单" : "展开菜单"}
-					>
-						<div className="w-[44px] h-10 flex items-center justify-center flex-shrink-0">
-							<LovpenLogo className="w-6 h-6 text-[#D97757] hover:scale-105 transition-transform"/>
-						</div>
-						<div className="flex-1 flex items-center justify-between pr-2 overflow-hidden">
-							<span className="text-sm font-semibold text-[#3d3d3d] whitespace-nowrap">Lovpen</span>
-							<div className="p-1 text-[#87867F]">
-								<ChevronsLeft className="h-4 w-4"/>
-							</div>
-						</div>
-					</div>
-
-					<div className="flex-1 overflow-y-auto py-2 px-1.5">
-						{/* 内容分组 */}
-						<div className="mb-3">
-							<div className="h-4 mb-1.5 overflow-hidden">
-								<p className="text-[10px] text-[#87867F] uppercase tracking-wider font-medium whitespace-nowrap px-1.5">内容</p>
-							</div>
-							<nav className="space-y-1">
-								{navItems.filter(item => item.group === 'content').map(({key, label, icon: Icon, colorFrom, colorTo}) => (
-									<button
-										key={key}
-										onClick={() => handleSectionChange(key)}
-										title={!sidebarExpanded ? label : undefined}
-										className={`w-full flex items-center h-9 gap-2 rounded-md transition-colors ${
-											sidebarExpanded ? 'px-1.5' : 'px-0 justify-center'
-										} ${
-											sidebarExpanded
-												? activeSection === key ? 'bg-[#CC785C] text-white shadow-sm' : 'text-[#3d3d3d] hover:bg-[#E8E6DC]/80'
-												: 'text-[#3d3d3d]'
-										}`}
-									>
-										<div
-											className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${
-												!sidebarExpanded && activeSection === key ? 'scale-110' : ''
-											}`}
-											style={{
-												...gradientStyle(colorFrom, colorTo),
-												boxShadow: !sidebarExpanded && activeSection === key ? '0 0 0 2px rgba(204,120,92,0.6)' : 'none'
-											}}
-										>
-											<Icon className="h-3.5 w-3.5" style={{ color: '#fff' }}/>
-										</div>
-										{sidebarExpanded && (
-											<>
-												<span className="text-sm font-medium whitespace-nowrap flex-1 text-left">{label}</span>
-												{key === 'plugins' && plugins.length > 0 && (
-													<span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-														activeSection === key ? 'bg-white/25 text-white' : 'bg-[#E8E6DC] text-[#87867F]'
-													}`}>
-														{plugins.length}
-													</span>
-												)}
-											</>
-										)}
-									</button>
-								))}
-							</nav>
-						</div>
-
-						{/* 高级分组 */}
-						<div className="mb-3">
-							<div className="h-4 mb-1.5 overflow-hidden">
-								<p className="text-[10px] text-[#87867F] uppercase tracking-wider font-medium whitespace-nowrap px-1.5">Advanced</p>
-							</div>
-							<nav className="space-y-1">
-								{navItems.filter(item => item.group === 'advanced').map(({key, label, icon: Icon, colorFrom, colorTo}) => (
-									<button
-										key={key}
-										onClick={() => handleSectionChange(key)}
-										title={!sidebarExpanded ? label : undefined}
-										className={`w-full flex items-center h-9 gap-2 rounded-md transition-colors ${
-											sidebarExpanded ? 'px-1.5' : 'px-0 justify-center'
-										} ${
-											sidebarExpanded
-												? activeSection === key ? 'bg-[#CC785C] text-white shadow-sm' : 'text-[#3d3d3d] hover:bg-[#E8E6DC]/80'
-												: 'text-[#3d3d3d]'
-										}`}
-									>
-										<div
-											className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${
-												!sidebarExpanded && activeSection === key ? 'scale-110' : ''
-											}`}
-											style={{
-												...gradientStyle(colorFrom, colorTo),
-												boxShadow: !sidebarExpanded && activeSection === key ? '0 0 0 2px rgba(204,120,92,0.6)' : 'none'
-											}}
-										>
-											<Icon className="h-3.5 w-3.5" style={{ color: '#fff' }}/>
-										</div>
-										{sidebarExpanded && (
-											<span className="text-sm font-medium whitespace-nowrap flex-1 text-left">{label}</span>
-										)}
-									</button>
-								))}
-							</nav>
-						</div>
-
-						{/* 设置分组 */}
-						<div>
-							<div className="h-4 mb-1.5 overflow-hidden">
-								<p className="text-[10px] text-[#87867F] uppercase tracking-wider font-medium whitespace-nowrap px-1.5">设置</p>
-							</div>
-							<nav className="space-y-1">
-								{navItems.filter(item => item.group === 'settings').map(({key, label, icon: Icon, colorFrom, colorTo}) => (
-									<button
-										key={key}
-										onClick={() => handleSectionChange(key)}
-										title={!sidebarExpanded ? label : undefined}
-										className={`w-full flex items-center h-9 gap-2 rounded-md transition-colors ${
-											sidebarExpanded ? 'px-1.5' : 'px-0 justify-center'
-										} ${
-											sidebarExpanded
-												? activeSection === key ? 'bg-[#CC785C] text-white shadow-sm' : 'text-[#3d3d3d] hover:bg-[#E8E6DC]/80'
-												: 'text-[#3d3d3d]'
-										}`}
-									>
-										<div
-											className={`w-6 h-6 rounded flex items-center justify-center flex-shrink-0 ${
-												!sidebarExpanded && activeSection === key ? 'scale-110' : ''
-											}`}
-											style={{
-												...gradientStyle(colorFrom, colorTo),
-												boxShadow: !sidebarExpanded && activeSection === key ? '0 0 0 2px rgba(204,120,92,0.6)' : 'none'
-											}}
-										>
-											<Icon className="h-3.5 w-3.5" style={{ color: '#fff' }}/>
-										</div>
-										{sidebarExpanded && (
-											<span className="text-sm font-medium whitespace-nowrap flex-1 text-left">{label}</span>
-										)}
-									</button>
-								))}
-							</nav>
-						</div>
-					</div>
-
-					{/* 底部版本号 */}
-					<div className="border-t border-[#E8E6DC] px-2 py-2 overflow-hidden text-center">
-						<span className={`text-[10px] text-[#87867F] whitespace-nowrap ${sidebarExpanded ? '' : 'hidden'}`}>
-							Lovpen@{packageJson.version}
-						</span>
-					</div>
-				</div>
-
-				{/* 右侧内容区 - toggle 时宽度保持不变（由外层容器裁剪） */}
 				<div
 					id="lovpen-toolbar-content"
-					className="overflow-y-auto bg-[#F9F9F7] relative min-w-0"
+					className={`${activeSection === 'preview' ? 'overflow-hidden' : 'overflow-y-auto'} h-full w-full bg-[#F9F9F7] relative min-w-0`}
 					style={{
-						flex: 'none',
-						width: toolbarOuterWidth
-							? Math.max(0, toolbarOuterWidth - (sidebarExpanded ? 160 : 44))
-							: undefined,
-						...(toolbarOuterWidth ? {} : { flex: '1 1 0%' }),
-						pointerEvents: contentHidden ? 'none' : 'auto'
+						flex: '1 1 0%'
 					}}
 				>
+					{activeSection === 'preview' ? (
+						<div className="h-full min-w-0">
+							{previewContent}
+						</div>
+					) : (
 					<div className="p-4 sm:p-5">
 						{/* 文章信息 */}
 						{activeSection === 'article' && (
@@ -1109,24 +843,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 									onClose={() => {}}
 									settings={atomSettings}
 									onOpenAISettings={() => handleSectionChange('ai')}
-								/>
-							</SectionLayout>
-						)}
-
-						{/* 模板 */}
-						{activeSection === 'kits' && (
-							<SectionLayout title="模板">
-								<TemplateKitSelector
-									settings={settings}
-									onKitApply={onKitApply}
-									onKitCreate={onKitCreate}
-									onKitDelete={onKitDelete}
-									onSettingsChange={onSettingsChange}
-									onTemplateChange={onTemplateChange}
-									onThemeChange={onThemeChange}
-									onHighlightChange={onHighlightChange}
-									onThemeColorToggle={onThemeColorToggle}
-									onThemeColorChange={onThemeColorChange}
 								/>
 							</SectionLayout>
 						)}
@@ -1232,7 +948,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 						{activeSection === 'personal' && (
 							<SectionLayout title="个人信息">
 								<PersonalInfoSettings
-									onClose={() => handleSectionChange('article')}
+									onClose={() => handleSectionChange('preview')}
 									onPersonalInfoChange={onPersonalInfoChange}
 									onSaveSettings={onSaveSettings}
 								/>
@@ -1243,7 +959,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 						{activeSection === 'ai' && (
 							<SectionLayout title="AI 设置">
 								<AISettings
-									onClose={() => handleSectionChange('article')}
+									onClose={() => handleSectionChange('preview')}
 									onSettingsChange={onSettingsChange}
 									onSaveSettings={onSaveSettings}
 								/>
@@ -1280,140 +996,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 							</SectionLayout>
 						)}
 
-						{/* 通用设置 */}
-						{activeSection === 'general' && (
-							<SectionLayout title="通用" withCard={false}>
-								{/* 设置卡片组 */}
-								<div className="bg-white rounded-xl border border-[#E8E6DC] overflow-hidden">
-									<div className="divide-y divide-[#E8E6DC]">
-										{/* 工具栏位置 */}
-										<div className="flex items-center justify-between px-4 py-3">
-											<div className="flex items-center gap-3">
-												<div
-													className="w-7 h-7 rounded-md flex items-center justify-center"
-													style={gradientStyle('#CC785C', '#B86A4E')}
-												>
-													<PanelLeft className="h-4 w-4" style={{ color: '#fff' }}/>
-												</div>
-												<span className="text-[#181818] text-sm">工具栏位置</span>
-											</div>
-											<div className="flex bg-[#E8E6DC] rounded-lg p-0.5">
-												<button
-													onClick={() => { updateSettings({toolbarPosition: 'left'}); saveSettings(); }}
-													className={`px-3 py-1 text-xs rounded-md transition-all ${
-														atomSettings.toolbarPosition === 'left' ? 'bg-white text-[#181818] shadow-sm' : 'text-[#87867F]'
-													}`}
-												>左</button>
-												<button
-													onClick={() => { updateSettings({toolbarPosition: 'right'}); saveSettings(); }}
-													className={`px-3 py-1 text-xs rounded-md transition-all ${
-														(atomSettings.toolbarPosition ?? 'right') === 'right' ? 'bg-white text-[#181818] shadow-sm' : 'text-[#87867F]'
-													}`}
-												>右</button>
-											</div>
-										</div>
-
-										{/* 代码块缩放 */}
-										<div className="flex items-center justify-between px-4 py-3">
-											<div className="flex items-center gap-3">
-												<div
-													className="w-7 h-7 rounded-md flex items-center justify-center"
-													style={gradientStyle('#629A90', '#4A7A70')}
-												>
-													<Image className="h-4 w-4" style={{ color: '#fff' }}/>
-												</div>
-												<div>
-													<span className="text-[#181818] text-sm block">代码块自动缩放</span>
-													<span className="text-[#87867F] text-xs">复制图片时自动适配</span>
-												</div>
-											</div>
-											<Switch
-												checked={atomSettings.scaleCodeBlockInImage ?? true}
-												onCheckedChange={(checked) => {
-													updateSettings({scaleCodeBlockInImage: checked});
-													saveSettings();
-												}}
-											/>
-										</div>
-
-										{/* 隐藏一级标题 */}
-										<div className="flex items-center justify-between px-4 py-3">
-											<div className="flex items-center gap-3">
-												<div
-													className="w-7 h-7 rounded-md flex items-center justify-center"
-													style={gradientStyle('#8B7CB8', '#6B5C98')}
-												>
-													<Heading1 className="h-4 w-4" style={{ color: '#fff' }}/>
-												</div>
-												<div>
-													<span className="text-[#181818] text-sm block">隐藏一级标题</span>
-													<span className="text-[#87867F] text-xs">渲染时移除首个 H1</span>
-												</div>
-											</div>
-											<Switch
-												checked={atomSettings.hideFirstHeading ?? false}
-												onCheckedChange={(checked) => {
-													updateSettings({hideFirstHeading: checked});
-													saveSettings();
-													onRenderArticle?.();
-												}}
-											/>
-										</div>
-
-										{/* 显示封面 */}
-										<div className="flex items-center justify-between px-4 py-3">
-											<div className="flex items-center gap-3">
-												<div
-													className="w-7 h-7 rounded-md flex items-center justify-center"
-													style={gradientStyle('#B49FD8', '#8B7CB8')}
-												>
-													<Image className="h-4 w-4" style={{ color: '#fff' }}/>
-												</div>
-												<div>
-													<span className="text-[#181818] text-sm block">显示封面</span>
-													<span className="text-[#87867F] text-xs">在文章开头显示封面图</span>
-												</div>
-											</div>
-											<Switch
-												checked={atomSettings.showCoverInArticle ?? true}
-												onCheckedChange={(checked) => {
-													updateSettings({showCoverInArticle: checked});
-													saveSettings();
-													onRenderArticle?.();
-												}}
-											/>
-										</div>
-									</div>
-								</div>
-
-								{/* 即将推出 */}
-								<div>
-									<p className="text-xs text-[#87867F] uppercase tracking-wide px-1 mb-2">即将推出</p>
-									<div className="bg-white/60 rounded-xl border border-[#E8E6DC] overflow-hidden">
-										<div className="divide-y divide-[#E8E6DC]">
-											{[
-												{label: '主题', desc: '明亮 / 暗色', colorFrom: '#B49FD8', colorTo: '#8B7CB8'},
-												{label: '语言', desc: '简体中文', colorFrom: '#97B5D5', colorTo: '#7095B5'},
-												{label: '快捷键', desc: '自定义', colorFrom: '#C2C07D', colorTo: '#A2A05D'},
-												{label: '数据', desc: '导入 / 导出', colorFrom: '#CC785C', colorTo: '#AC583C'}
-											].map((item, i) => (
-												<div key={i} className="flex items-center justify-between px-4 py-3 opacity-50">
-													<div className="flex items-center gap-3">
-														<div
-															className="w-7 h-7 rounded-md"
-															style={gradientStyle(item.colorFrom, item.colorTo)}
-														/>
-														<span className="text-[#181818] text-sm">{item.label}</span>
-													</div>
-													<span className="text-[#87867F] text-xs">{item.desc}</span>
-												</div>
-											))}
-										</div>
-									</div>
-								</div>
-							</SectionLayout>
-						)}
 					</div>
+					)}
 				</div>
 			</div>
 		);

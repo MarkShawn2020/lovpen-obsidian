@@ -1,0 +1,2109 @@
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {domToPng} from 'modern-screenshot';
+import {LOVPEN_WECHAT_COPY_ROOT_SELECTOR, applyCodeBlockScale, extractWechatClipboardHTML, findScreenshotElement, isPreviewRenderPluginEnabled, normalizePreviewRenderPlugins} from '@lovpen/shared';
+import type {Template} from '@lovpen/shared';
+import {LovpenReactBridge} from './LovpenReactBridge';
+import {AvatarPreview} from './ui/AvatarPreview';
+import {LovpenLogo} from './ui/LovpenLogo';
+import {defaultArticleInfo, defaultPersonalInfo, defaultSettings} from '../store/atoms';
+import type {ArticleInfoData, PersonalInfo, ViteReactSettings} from '../types';
+import {webAdapter} from '../adapters/web-adapter';
+import {useAuth} from '../hooks/useAuth';
+import {supabase} from '../integrations/supabase/client';
+import type {Json, Tables, TablesInsert} from '../integrations/supabase/types';
+import {persistentStorageService} from '../services/persistentStorage';
+import {
+	STANDALONE_SAMPLE_MARKDOWN,
+	composeStandaloneCSS,
+	getBuiltInTemplateKits,
+	getStandaloneTemplateNames,
+	renderStandaloneArticle
+} from '../services/standaloneRenderer';
+import {
+	getUploadedImages,
+	isCloudConfigComplete,
+	saveUploadedImages,
+	uploadToQiniu
+} from '../services/qiniuUpload';
+import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, LogOut, Palette, Plus, Trash2, User} from 'lucide-react';
+import packageJson from '../../package.json';
+
+const MARKDOWN_STORAGE_KEY = 'lovpen-standalone-markdown';
+const PROJECTS_STORAGE_KEY = 'lovpen-standalone-projects';
+const ACTIVE_PROJECT_STORAGE_KEY = 'lovpen-standalone-active-project';
+const SETTINGS_STORAGE_KEY = 'lovpen-settings';
+const PERSONAL_INFO_STORAGE_KEY = 'lovpen-personal-info';
+const ARTICLE_INFO_STORAGE_KEY = 'lovpen-article-info';
+const EDITOR_WIDTH_STORAGE_KEY = 'lovpen-standalone-editor-width';
+const EDITOR_HEIGHT_STORAGE_KEY = 'lovpen-standalone-editor-height';
+const PROJECT_LIST_WIDTH_STORAGE_KEY = 'lovpen-standalone-project-list-width';
+const PROJECT_LIST_HEIGHT_STORAGE_KEY = 'lovpen-standalone-project-list-height';
+const PROJECT_LIST_WIDTH = 264;
+const PROJECT_LIST_MOBILE_HEIGHT = 240;
+const PROJECT_LIST_MIN_WIDTH = 220;
+const PROJECT_LIST_MAX_WIDTH = 360;
+const PROJECT_LIST_MIN_HEIGHT = 180;
+const PROJECT_LIST_MAX_HEIGHT = 360;
+const MARKET_CONTENT_MIN_WIDTH = 520;
+const MARKET_CONTENT_MIN_HEIGHT = 360;
+const EDITOR_MIN_WIDTH = 320;
+const PREVIEW_MIN_WIDTH = 420;
+const EDITOR_MIN_HEIGHT = 220;
+const PREVIEW_MIN_HEIGHT = 320;
+const RESIZER_SIZE = 4;
+const WORKSPACE_MAX_WIDTH_CSS_PX = 1200;
+const DOCUMENT_TEMPLATE_PREVIEW_WIDTH = 520;
+const DOCUMENT_TEMPLATE_PREVIEW_HEIGHT = 640;
+const DOCUMENT_TEMPLATE_PREVIEW_OFFSET = 18;
+const DOCUMENT_TEMPLATE_PREVIEW_MARGIN = 16;
+
+interface StandaloneProject {
+	id: string;
+	title: string;
+	markdown: string;
+	articleInfo: ArticleInfoData;
+	personalInfo: PersonalInfo;
+	settings: Partial<ViteReactSettings>;
+	createdAt: string;
+	updatedAt: string;
+	lovstudioSyncedAt?: string;
+}
+
+type LovstudioProjectRow = Tables<'lovpen_projects'>;
+type LovstudioProjectInsert = TablesInsert<'lovpen_projects'>;
+type StandaloneWorkspaceView = 'editor' | 'template-market' | 'theme-market';
+
+interface StandaloneDocumentTemplate {
+	id: string;
+	name: string;
+	description: string;
+	markdown: string;
+	tags: string[];
+}
+
+interface DocumentTemplatePreviewState {
+	templateId: string;
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+const clamp = (value: number, min: number, max: number) =>
+	Math.min(Math.max(value, min), Math.max(min, max));
+
+const getDocumentTemplatePreviewPosition = (
+	clientX: number,
+	clientY: number
+): Omit<DocumentTemplatePreviewState, 'templateId'> => {
+	const width = Math.min(DOCUMENT_TEMPLATE_PREVIEW_WIDTH, window.innerWidth - DOCUMENT_TEMPLATE_PREVIEW_MARGIN * 2);
+	const height = Math.min(DOCUMENT_TEMPLATE_PREVIEW_HEIGHT, window.innerHeight - DOCUMENT_TEMPLATE_PREVIEW_MARGIN * 2);
+	const rightSideLeft = clientX + DOCUMENT_TEMPLATE_PREVIEW_OFFSET;
+	const leftSideLeft = clientX - width - DOCUMENT_TEMPLATE_PREVIEW_OFFSET;
+	const lowerTop = clientY + DOCUMENT_TEMPLATE_PREVIEW_OFFSET;
+	const upperTop = clientY - height - DOCUMENT_TEMPLATE_PREVIEW_OFFSET;
+	const left = rightSideLeft + width <= window.innerWidth - DOCUMENT_TEMPLATE_PREVIEW_MARGIN
+		? rightSideLeft
+		: leftSideLeft;
+	const top = lowerTop + height <= window.innerHeight - DOCUMENT_TEMPLATE_PREVIEW_MARGIN
+		? lowerTop
+		: upperTop;
+
+	return {
+		left: clamp(left, DOCUMENT_TEMPLATE_PREVIEW_MARGIN, window.innerWidth - width - DOCUMENT_TEMPLATE_PREVIEW_MARGIN),
+		top: clamp(top, DOCUMENT_TEMPLATE_PREVIEW_MARGIN, window.innerHeight - height - DOCUMENT_TEMPLATE_PREVIEW_MARGIN),
+		width,
+		height
+	};
+};
+
+const readStoredNumber = (key: string, defaultValue: number): number => {
+	try {
+		const value = Number(localStorage.getItem(key));
+		return Number.isFinite(value) && value > 0 ? value : defaultValue;
+	} catch {
+		return defaultValue;
+	}
+};
+
+const getInitialEditorWidth = () => {
+	if (typeof window === 'undefined') return 520;
+	return clamp(Math.round(window.innerWidth * 0.38), EDITOR_MIN_WIDTH, 720);
+};
+
+const getInitialEditorHeight = () => {
+	if (typeof window === 'undefined') return 320;
+	return clamp(Math.round(window.innerHeight * 0.38), EDITOR_MIN_HEIGHT, 520);
+};
+
+const getProjectListMaxWidth = (containerWidth: number, isMarketView: boolean) => {
+	const availableWidth = isMarketView
+		? containerWidth - MARKET_CONTENT_MIN_WIDTH - RESIZER_SIZE
+		: containerWidth - EDITOR_MIN_WIDTH - PREVIEW_MIN_WIDTH - RESIZER_SIZE * 2;
+	return Math.min(PROJECT_LIST_MAX_WIDTH, Math.max(PROJECT_LIST_MIN_WIDTH, availableWidth));
+};
+
+const getProjectListMaxHeight = (containerHeight: number, isMarketView: boolean) => {
+	const availableHeight = isMarketView
+		? containerHeight - MARKET_CONTENT_MIN_HEIGHT - RESIZER_SIZE
+		: containerHeight - EDITOR_MIN_HEIGHT - PREVIEW_MIN_HEIGHT - RESIZER_SIZE * 2;
+	return Math.min(PROJECT_LIST_MAX_HEIGHT, Math.max(PROJECT_LIST_MIN_HEIGHT, availableHeight));
+};
+
+const getEditorMaxWidth = (containerWidth: number, projectListWidth: number) =>
+	containerWidth - projectListWidth - PREVIEW_MIN_WIDTH - RESIZER_SIZE * 2;
+
+const getEditorMaxHeight = (containerHeight: number, projectListHeight: number) =>
+	containerHeight - projectListHeight - PREVIEW_MIN_HEIGHT - RESIZER_SIZE * 2;
+
+const toDebugRect = (rect: DOMRect | undefined) => rect
+	? {
+		left: Math.round(rect.left),
+		right: Math.round(rect.right),
+		width: Math.round(rect.width),
+		height: Math.round(rect.height)
+	}
+	: null;
+
+const readJson = <T,>(key: string, defaultValue: T): T => {
+	try {
+		const value = localStorage.getItem(key);
+		return value ? {...defaultValue, ...JSON.parse(value)} : defaultValue;
+	} catch {
+		return defaultValue;
+	}
+};
+
+const loadInitialSettings = (): ViteReactSettings => {
+	const stored = readJson<Partial<ViteReactSettings>>(SETTINGS_STORAGE_KEY, {});
+	return {
+		...defaultSettings,
+		...stored,
+		personalInfo: {
+			...defaultPersonalInfo,
+			...(stored.personalInfo || {})
+		}
+	};
+};
+
+const loadInitialPersonalInfo = (): PersonalInfo => {
+	const stored = readJson<PersonalInfo>(PERSONAL_INFO_STORAGE_KEY, defaultPersonalInfo);
+	const settings = loadInitialSettings();
+	return {
+		...defaultPersonalInfo,
+		...settings.personalInfo,
+		...stored
+	};
+};
+
+const loadInitialArticleInfo = (): ArticleInfoData =>
+	readJson<ArticleInfoData>(ARTICLE_INFO_STORAGE_KEY, defaultArticleInfo);
+
+const writeSettings = (settings: ViteReactSettings) => {
+	localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+};
+
+const writePersonalInfo = (info: PersonalInfo) => {
+	localStorage.setItem(PERSONAL_INFO_STORAGE_KEY, JSON.stringify(info));
+};
+
+const writeArticleInfo = (info: ArticleInfoData) => {
+	localStorage.setItem(ARTICLE_INFO_STORAGE_KEY, JSON.stringify(info));
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+const toJsonRecord = (value: unknown): Json =>
+	isRecord(value) ? value as Json : {};
+
+const normalizeMarkdownTitle = (value: string): string =>
+	value.trim().replace(/^["']|["']$/g, '');
+
+const getMarkdownName = (markdown: string): string | null => {
+	const frontmatter = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+	const frontmatterTitle = frontmatter?.[1]
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.find((line) => /^title\s*:/i.test(line));
+	if (frontmatterTitle) {
+		const value = normalizeMarkdownTitle(frontmatterTitle.replace(/^title\s*:\s*/i, ''));
+		if (value) return value;
+	}
+
+	const heading = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '')
+		.split('\n')
+		.map((line) => line.trim())
+		.find((line) => /^#\s+/.test(line));
+	return heading ? normalizeMarkdownTitle(heading.replace(/^#\s+/, '')) || null : null;
+};
+
+const UNTITLED_DOCUMENT_TITLE = '未命名文档';
+const BLANK_DOCUMENT_MARKDOWN = '';
+
+const getProjectTitle = (markdown: string): string => {
+	const title = getMarkdownName(markdown) || UNTITLED_DOCUMENT_TITLE;
+	return title.length > 36 ? `${title.slice(0, 36)}...` : title;
+};
+
+const normalizeDocumentTitle = (title: string): string =>
+	title.trim() || UNTITLED_DOCUMENT_TITLE;
+
+const sanitizeProjectSettings = (settings?: Partial<ViteReactSettings>): Partial<ViteReactSettings> => {
+	if (!settings) return {};
+
+	const safeSettings: Partial<ViteReactSettings> = {};
+	if (typeof settings.defaultStyle === 'string') safeSettings.defaultStyle = settings.defaultStyle;
+	if (typeof settings.defaultHighlight === 'string') safeSettings.defaultHighlight = settings.defaultHighlight;
+	if (typeof settings.defaultTemplate === 'string') safeSettings.defaultTemplate = settings.defaultTemplate;
+	if (typeof settings.useTemplate === 'boolean') safeSettings.useTemplate = settings.useTemplate;
+	if (typeof settings.lastSelectedTemplate === 'string') safeSettings.lastSelectedTemplate = settings.lastSelectedTemplate;
+	if (typeof settings.enableThemeColor === 'boolean') safeSettings.enableThemeColor = settings.enableThemeColor;
+	if (typeof settings.themeColor === 'string') safeSettings.themeColor = settings.themeColor;
+	if (typeof settings.useCustomCss === 'boolean') safeSettings.useCustomCss = settings.useCustomCss;
+	if (typeof settings.scaleCodeBlockInImage === 'boolean') safeSettings.scaleCodeBlockInImage = settings.scaleCodeBlockInImage;
+	if (typeof settings.hideFirstHeading === 'boolean') safeSettings.hideFirstHeading = settings.hideFirstHeading;
+	if (typeof settings.showCoverInArticle === 'boolean') safeSettings.showCoverInArticle = settings.showCoverInArticle;
+	if (typeof settings.enableLinkFootnotes === 'boolean') safeSettings.enableLinkFootnotes = settings.enableLinkFootnotes;
+	if (typeof settings.enableImageCaption === 'boolean') safeSettings.enableImageCaption = settings.enableImageCaption;
+	if (typeof settings.enableToc === 'boolean') safeSettings.enableToc = settings.enableToc;
+	if (typeof settings.linkFootnotesSkipInternalAnchors === 'boolean') safeSettings.linkFootnotesSkipInternalAnchors = settings.linkFootnotesSkipInternalAnchors;
+	if (Array.isArray(settings.previewRenderPlugins)) {
+		safeSettings.previewRenderPlugins = normalizePreviewRenderPlugins(settings.previewRenderPlugins, settings);
+	}
+	if (settings.tocRenderMode === 'text' || settings.tocRenderMode === 'link') safeSettings.tocRenderMode = settings.tocRenderMode;
+	if (settings.tocMarkerStyle === 'bullet' || settings.tocMarkerStyle === 'number') safeSettings.tocMarkerStyle = settings.tocMarkerStyle;
+	if (typeof settings.tocMinLevel === 'number') safeSettings.tocMinLevel = settings.tocMinLevel;
+	if (typeof settings.tocMaxLevel === 'number') safeSettings.tocMaxLevel = settings.tocMaxLevel;
+	if (typeof settings.tocTitle === 'string') safeSettings.tocTitle = settings.tocTitle;
+	return safeSettings;
+};
+
+const pickProjectSettings = (settings: ViteReactSettings): Partial<ViteReactSettings> =>
+	sanitizeProjectSettings({
+		defaultStyle: settings.defaultStyle,
+		defaultHighlight: settings.defaultHighlight,
+		defaultTemplate: settings.defaultTemplate,
+		useTemplate: settings.useTemplate,
+		lastSelectedTemplate: settings.lastSelectedTemplate,
+		enableThemeColor: settings.enableThemeColor,
+		themeColor: settings.themeColor,
+		useCustomCss: settings.useCustomCss,
+		scaleCodeBlockInImage: settings.scaleCodeBlockInImage,
+		hideFirstHeading: settings.hideFirstHeading,
+		showCoverInArticle: settings.showCoverInArticle,
+		enableLinkFootnotes: settings.enableLinkFootnotes,
+		enableImageCaption: settings.enableImageCaption,
+		enableToc: settings.enableToc,
+		linkFootnotesSkipInternalAnchors: settings.linkFootnotesSkipInternalAnchors,
+		previewRenderPlugins: settings.previewRenderPlugins,
+		tocRenderMode: settings.tocRenderMode,
+		tocMarkerStyle: settings.tocMarkerStyle,
+		tocMinLevel: settings.tocMinLevel,
+		tocMaxLevel: settings.tocMaxLevel,
+		tocTitle: settings.tocTitle
+	});
+
+const mergeSettingsWithProject = (
+	settings: ViteReactSettings,
+	project: StandaloneProject
+): ViteReactSettings => ({
+	...settings,
+	...sanitizeProjectSettings(project.settings),
+	personalInfo: {
+		...settings.personalInfo,
+		...project.personalInfo
+	}
+});
+
+const templateToProjectSettings = (
+	template: Template,
+	currentSettings: ViteReactSettings
+): Partial<ViteReactSettings> => ({
+	defaultStyle: template.theme || currentSettings.defaultStyle,
+	defaultHighlight: template.codeHighlight || currentSettings.defaultHighlight,
+	defaultTemplate: template.htmlLayout ? template.htmlLayout.replace(/\.html$/, '') : '',
+	useTemplate: Boolean(template.htmlLayout),
+	enableThemeColor: Boolean(template.customThemeColor),
+	themeColor: template.customThemeColor || currentSettings.themeColor
+});
+
+const createDocumentTemplatePreviewSrcDoc = (cssContent: string, articleHTML: string): string => `<!doctype html>
+<html>
+<head>
+	<meta charset="utf-8" />
+	<style>
+		html {
+			background: #fdfcf9;
+		}
+
+			body {
+				margin: 0;
+				background: #fdfcf9;
+				overflow: auto;
+				scrollbar-gutter: stable;
+			}
+
+		.preview-document {
+			box-sizing: border-box;
+			min-height: 100vh;
+			padding: 22px 28px 64px;
+		}
+	</style>
+	<style>${cssContent}</style>
+	</head>
+	<body>
+		<div class="preview-document">
+			<div class="lovpen-renderer">
+				<div class="lovpen-content-container">${articleHTML}</div>
+			</div>
+		</div>
+	</body>
+	</html>`;
+
+const STANDALONE_DOCUMENT_TEMPLATES: StandaloneDocumentTemplate[] = [
+	{
+		id: 'lovpen-web-sample',
+		name: '基础排版示例',
+		description: '包含 frontmatter、代码块和表格的基础示例，适合快速验证排版与复制导出。',
+		markdown: STANDALONE_SAMPLE_MARKDOWN,
+		tags: ['基础示例', '代码块', '表格']
+	}
+];
+
+const createStandaloneProject = ({
+	title,
+	markdown = BLANK_DOCUMENT_MARKDOWN,
+	settings = {},
+	personalInfo = defaultPersonalInfo,
+	articleInfo = defaultArticleInfo
+}: {
+	title?: string;
+	markdown?: string;
+	settings?: Partial<ViteReactSettings>;
+	personalInfo?: PersonalInfo;
+	articleInfo?: ArticleInfoData;
+}): StandaloneProject => {
+	const now = new Date().toISOString();
+	return {
+		id: crypto.randomUUID(),
+		title: title ? normalizeDocumentTitle(title) : getProjectTitle(markdown),
+		markdown,
+		settings: sanitizeProjectSettings(settings),
+		personalInfo: {
+			...defaultPersonalInfo,
+			...personalInfo
+		},
+		articleInfo: {
+			...defaultArticleInfo,
+			...articleInfo
+		},
+		createdAt: now,
+		updatedAt: now
+	};
+};
+
+const normalizeProject = (value: unknown): StandaloneProject | null => {
+	if (!isRecord(value)) return null;
+
+	const markdown = typeof value.markdown === 'string' ? value.markdown : STANDALONE_SAMPLE_MARKDOWN;
+	const now = new Date().toISOString();
+	const personalInfo = isRecord(value.personalInfo) ? value.personalInfo : {};
+	const articleInfo = isRecord(value.articleInfo) ? value.articleInfo : {};
+	const settings = isRecord(value.settings) ? value.settings as Partial<ViteReactSettings> : {};
+
+	return {
+		id: typeof value.id === 'string' && value.id ? value.id : crypto.randomUUID(),
+		title: typeof value.title === 'string' && value.title.trim() ? value.title : getProjectTitle(markdown),
+		markdown,
+		settings: sanitizeProjectSettings(settings),
+		personalInfo: {
+			...defaultPersonalInfo,
+			...personalInfo
+		} as PersonalInfo,
+		articleInfo: {
+			...defaultArticleInfo,
+			...articleInfo
+		} as ArticleInfoData,
+		createdAt: typeof value.createdAt === 'string' ? value.createdAt : now,
+		updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : now,
+		lovstudioSyncedAt: typeof value.lovstudioSyncedAt === 'string' ? value.lovstudioSyncedAt : undefined
+	};
+};
+
+const loadInitialProjectState = (): {projects: StandaloneProject[]; activeProjectId: string} => {
+	try {
+		const storedProjects = localStorage.getItem(PROJECTS_STORAGE_KEY);
+		if (storedProjects) {
+			const parsed = JSON.parse(storedProjects);
+			if (Array.isArray(parsed)) {
+				const projects = parsed
+					.map(normalizeProject)
+					.filter((project): project is StandaloneProject => Boolean(project));
+				const storedActiveProjectId = localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY);
+				const activeProjectId = projects.some((project) => project.id === storedActiveProjectId)
+					? storedActiveProjectId!
+					: projects[0]?.id;
+
+				if (projects.length && activeProjectId) {
+					return {projects, activeProjectId};
+				}
+			}
+		}
+	} catch {}
+
+	const project = createStandaloneProject({
+		markdown: localStorage.getItem(MARKDOWN_STORAGE_KEY) || STANDALONE_SAMPLE_MARKDOWN,
+		settings: pickProjectSettings(loadInitialSettings()),
+		personalInfo: loadInitialPersonalInfo(),
+		articleInfo: loadInitialArticleInfo()
+	});
+	return {projects: [project], activeProjectId: project.id};
+};
+
+const formatProjectTime = (isoTime: string): string => {
+	const date = new Date(isoTime);
+	if (Number.isNaN(date.getTime())) return '';
+	return new Intl.DateTimeFormat('zh-CN', {
+		month: '2-digit',
+		day: '2-digit',
+		hour: '2-digit',
+		minute: '2-digit'
+	}).format(date);
+};
+
+const getTimestamp = (isoTime?: string): number => {
+	if (!isoTime) return 0;
+	const time = new Date(isoTime).getTime();
+	return Number.isFinite(time) ? time : 0;
+};
+
+const isProjectSyncedToLovstudio = (project: StandaloneProject): boolean =>
+	Boolean(project.lovstudioSyncedAt) && getTimestamp(project.lovstudioSyncedAt) >= getTimestamp(project.updatedAt);
+
+const projectToLovstudioRow = (project: StandaloneProject, userId: string): LovstudioProjectInsert => ({
+	id: project.id,
+	user_id: userId,
+	title: project.title,
+	markdown: project.markdown,
+	settings: toJsonRecord(project.settings),
+	personal_info: toJsonRecord(project.personalInfo),
+	article_info: toJsonRecord(project.articleInfo),
+	created_at: project.createdAt,
+	updated_at: project.updatedAt,
+	version: 1
+});
+
+const projectFromLovstudioRow = (row: LovstudioProjectRow): StandaloneProject | null => {
+	const project = normalizeProject({
+		id: row.id,
+		title: row.title,
+		markdown: row.markdown,
+		settings: isRecord(row.settings) ? row.settings : {},
+		personalInfo: isRecord(row.personal_info) ? row.personal_info : {},
+		articleInfo: isRecord(row.article_info) ? row.article_info : {},
+		createdAt: row.created_at,
+		updatedAt: row.updated_at,
+		lovstudioSyncedAt: row.updated_at
+	});
+	return project;
+};
+
+const mergeProjectsByUpdatedAt = (
+	localProjects: StandaloneProject[],
+	remoteProjects: StandaloneProject[]
+): StandaloneProject[] => {
+	const projectMap = new Map<string, StandaloneProject>();
+
+	for (const project of localProjects) {
+		projectMap.set(project.id, project);
+	}
+
+	for (const remoteProject of remoteProjects) {
+		const localProject = projectMap.get(remoteProject.id);
+		if (!localProject || getTimestamp(remoteProject.updatedAt) >= getTimestamp(localProject.updatedAt)) {
+			projectMap.set(remoteProject.id, remoteProject);
+			continue;
+		}
+		projectMap.set(remoteProject.id, {
+			...localProject,
+			lovstudioSyncedAt: remoteProject.lovstudioSyncedAt
+		});
+	}
+
+	return Array.from(projectMap.values())
+		.sort((left, right) => getTimestamp(right.updatedAt) - getTimestamp(left.updatedAt));
+};
+
+export const StandaloneApp: React.FC = () => {
+	const initialProjectState = useMemo(() => loadInitialProjectState(), []);
+	const initialActiveProject = useMemo(
+		() => initialProjectState.projects.find((project) => project.id === initialProjectState.activeProjectId)
+			|| initialProjectState.projects[0],
+		[initialProjectState]
+	);
+	const [projects, setProjects] = useState<StandaloneProject[]>(initialProjectState.projects);
+	const [activeProjectId, setActiveProjectId] = useState(initialProjectState.activeProjectId);
+	const [markdown, setMarkdown] = useState(() => initialActiveProject.markdown);
+	const [settings, setSettings] = useState<ViteReactSettings>(() =>
+		mergeSettingsWithProject(loadInitialSettings(), initialActiveProject)
+	);
+	const [personalInfo, setPersonalInfo] = useState<PersonalInfo>(() => ({
+		...defaultPersonalInfo,
+		...initialActiveProject.personalInfo
+	}));
+	const [articleInfo, setArticleInfo] = useState<ArticleInfoData>(() => ({
+		...defaultArticleInfo,
+		...initialActiveProject.articleInfo
+	}));
+	const [editorWidth, setEditorWidth] = useState(() =>
+		readStoredNumber(EDITOR_WIDTH_STORAGE_KEY, getInitialEditorWidth())
+	);
+	const [editorHeight, setEditorHeight] = useState(() =>
+		readStoredNumber(EDITOR_HEIGHT_STORAGE_KEY, getInitialEditorHeight())
+	);
+	const [projectListWidth, setProjectListWidth] = useState(() =>
+		clamp(
+			readStoredNumber(PROJECT_LIST_WIDTH_STORAGE_KEY, PROJECT_LIST_WIDTH),
+			PROJECT_LIST_MIN_WIDTH,
+			PROJECT_LIST_MAX_WIDTH
+		)
+	);
+	const [projectListHeight, setProjectListHeight] = useState(() =>
+		clamp(
+			readStoredNumber(PROJECT_LIST_HEIGHT_STORAGE_KEY, PROJECT_LIST_MOBILE_HEIGHT),
+			PROJECT_LIST_MIN_HEIGHT,
+			PROJECT_LIST_MAX_HEIGHT
+		)
+	);
+	const [isWideLayout, setIsWideLayout] = useState(() =>
+		typeof window === 'undefined' ? true : window.matchMedia('(min-width: 1024px)').matches
+	);
+	const [, setLovstudioSyncError] = useState<string | null>(null);
+	const [workspaceView, setWorkspaceView] = useState<StandaloneWorkspaceView>('editor');
+	const [isCreatingBlankProject, setIsCreatingBlankProject] = useState(false);
+	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
+	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
+	const [documentTitleDraft, setDocumentTitleDraft] = useState(() =>
+		initialActiveProject.title || getProjectTitle(initialActiveProject.markdown)
+	);
+
+	const markdownRef = useRef(markdown);
+	const settingsRef = useRef(settings);
+	const projectsRef = useRef(projects);
+	const layoutRef = useRef<HTMLDivElement>(null);
+	const themePreviewPanelRef = useRef<HTMLDivElement>(null);
+	const themePreviewFrameRef = useRef<HTMLIFrameElement>(null);
+	const isResizingRef = useRef(false);
+	const isProjectListResizingRef = useRef(false);
+	const blankProjectCreateLockRef = useRef(false);
+	const loadedLovstudioUserRef = useRef<string | null>(null);
+	const syncInFlightRef = useRef(false);
+	const syncTimerRef = useRef<number | null>(null);
+	const activeProject = useMemo(
+		() => projects.find((project) => project.id === activeProjectId) || projects[0],
+		[activeProjectId, projects]
+	);
+	const {user, profile, isGuest, isLoading: authLoading, signOut} = useAuth();
+	const accountDisplayName = profile?.display_name || user?.user_metadata?.display_name || user?.email || articleInfo.author || personalInfo.name || '未登录';
+	const accountMeta = user ? 'Lovstudio 已登录' : isGuest ? '访客模式' : '登录 Lovstudio';
+	const currentDocumentTitle = activeProject?.title || UNTITLED_DOCUMENT_TITLE;
+	const isBlankProjectActive = currentDocumentTitle === UNTITLED_DOCUMENT_TITLE && markdown === BLANK_DOCUMENT_MARKDOWN;
+	const isNewProjectDisabled = isCreatingBlankProject || isBlankProjectActive;
+	const isTemplateMarketView = workspaceView === 'template-market';
+	const isThemeMarketView = workspaceView === 'theme-market';
+	const isMarketView = isTemplateMarketView || isThemeMarketView;
+	const logWorkspaceLayout = useCallback((source: string, observedSize?: {width: number; height: number}) => {
+		const workspace = layoutRef.current;
+		const root = document.getElementById('root');
+		const outer = workspace?.parentElement;
+		const workspaceRect = workspace?.getBoundingClientRect();
+		const rootRect = root?.getBoundingClientRect();
+		const outerRect = outer?.getBoundingClientRect();
+		const computedStyle = workspace ? window.getComputedStyle(workspace) : null;
+		const bodyStyle = window.getComputedStyle(document.body);
+		const rootStyle = root ? window.getComputedStyle(root) : null;
+		const expectedGap = rootRect
+			? Math.max(0, Math.round((rootRect.width - WORKSPACE_MAX_WIDTH_CSS_PX) / 2))
+			: null;
+		const actualGapLeft = rootRect && workspaceRect ? Math.round(workspaceRect.left - rootRect.left) : null;
+		const actualGapRight = rootRect && workspaceRect ? Math.round(rootRect.right - workspaceRect.right) : null;
+		const centerDelta = rootRect && workspaceRect
+			? Math.round((workspaceRect.left + workspaceRect.width / 2) - (rootRect.left + rootRect.width / 2))
+			: null;
+
+		const debugPayload = {
+			source,
+			viewport: {
+				innerWidth: window.innerWidth,
+				documentClientWidth: document.documentElement.clientWidth,
+				bodyClientWidth: document.body.clientWidth,
+				documentScrollWidth: document.documentElement.scrollWidth,
+				bodyScrollWidth: document.body.scrollWidth,
+				visualViewportWidth: window.visualViewport?.width ?? null,
+				devicePixelRatio: window.devicePixelRatio
+			},
+			rootRect: toDebugRect(rootRect),
+			outerRect: toDebugRect(outerRect),
+			workspaceRect: toDebugRect(workspaceRect),
+			observedSize: observedSize
+				? {width: Math.round(observedSize.width), height: Math.round(observedSize.height)}
+				: null,
+			computed: computedStyle
+				? {
+					width: computedStyle.width,
+					marginLeft: computedStyle.marginLeft,
+					marginRight: computedStyle.marginRight,
+					display: computedStyle.display
+				}
+				: null,
+			bodyComputed: {
+				width: bodyStyle.width,
+				marginLeft: bodyStyle.marginLeft,
+				marginRight: bodyStyle.marginRight,
+				paddingLeft: bodyStyle.paddingLeft,
+				paddingRight: bodyStyle.paddingRight
+			},
+			rootComputed: rootStyle
+				? {
+					width: rootStyle.width,
+					marginLeft: rootStyle.marginLeft,
+					marginRight: rootStyle.marginRight,
+					paddingLeft: rootStyle.paddingLeft,
+					paddingRight: rootStyle.paddingRight
+			}
+				: null,
+			expected: {
+				maxWidthCssPx: WORKSPACE_MAX_WIDTH_CSS_PX,
+				horizontalGapFromRoot: expectedGap,
+				actualGapLeft,
+				actualGapRight,
+				centerDelta
+			},
+			layoutState: {
+				isWideLayout,
+				isMarketView,
+				projectListWidth,
+				projectListHeight,
+				editorWidth,
+				editorHeight
+			}
+		};
+
+		console.log('[DEBUG][StandaloneApp] workspace layout:', debugPayload);
+		console.log('[DEBUG][StandaloneApp] workspace layout json:', JSON.stringify(debugPayload));
+	}, [editorHeight, editorWidth, isMarketView, isWideLayout, projectListHeight, projectListWidth]);
+
+	useEffect(() => {
+		markdownRef.current = markdown;
+		localStorage.setItem(MARKDOWN_STORAGE_KEY, markdown);
+	}, [markdown]);
+
+	useEffect(() => {
+		settingsRef.current = settings;
+	}, [settings]);
+
+	useEffect(() => {
+		projectsRef.current = projects;
+		localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+	}, [projects]);
+
+	useEffect(() => {
+		setDocumentTitleDraft(currentDocumentTitle);
+	}, [activeProjectId, currentDocumentTitle]);
+
+	useEffect(() => {
+		if (!isCreatingBlankProject) return;
+		blankProjectCreateLockRef.current = false;
+		setIsCreatingBlankProject(false);
+	}, [isCreatingBlankProject, projects.length]);
+
+	useEffect(() => {
+		localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
+	}, [activeProjectId]);
+
+	useEffect(() => {
+		const now = new Date().toISOString();
+		setProjects((current) => current.map((project) =>
+			project.id === activeProjectId
+				? {
+					...project,
+					markdown,
+					settings: pickProjectSettings(settings),
+					personalInfo,
+					articleInfo,
+					updatedAt: now
+				}
+				: project
+		));
+	}, [activeProjectId, articleInfo, markdown, personalInfo, settings]);
+
+	useEffect(() => {
+		const mediaQuery = window.matchMedia('(min-width: 1024px)');
+		const updateLayoutMode = () => setIsWideLayout(mediaQuery.matches);
+		updateLayoutMode();
+		mediaQuery.addEventListener('change', updateLayoutMode);
+		return () => mediaQuery.removeEventListener('change', updateLayoutMode);
+	}, []);
+
+	useEffect(() => {
+		localStorage.setItem(EDITOR_WIDTH_STORAGE_KEY, String(editorWidth));
+	}, [editorWidth]);
+
+	useEffect(() => {
+		localStorage.setItem(EDITOR_HEIGHT_STORAGE_KEY, String(editorHeight));
+	}, [editorHeight]);
+
+	useEffect(() => {
+		localStorage.setItem(PROJECT_LIST_WIDTH_STORAGE_KEY, String(projectListWidth));
+	}, [projectListWidth]);
+
+	useEffect(() => {
+		localStorage.setItem(PROJECT_LIST_HEIGHT_STORAGE_KEY, String(projectListHeight));
+	}, [projectListHeight]);
+
+	useEffect(() => {
+		if (!themeTemplatePreview) return;
+
+		const frame = window.requestAnimationFrame(() => {
+			themePreviewPanelRef.current?.focus({preventScroll: true});
+		});
+
+		return () => window.cancelAnimationFrame(frame);
+	}, [themeTemplatePreview]);
+
+	useEffect(() => {
+		if (!themeTemplatePreview) return;
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return;
+			event.preventDefault();
+			setThemeTemplatePreview(null);
+		};
+
+		const handlePointerDown = (event: PointerEvent) => {
+			const target = event.target as Element | null;
+			if (!target) return;
+			if (themePreviewPanelRef.current?.contains(target)) return;
+			if (target.closest('[data-theme-preview-trigger="true"]')) return;
+			setThemeTemplatePreview(null);
+		};
+
+		window.addEventListener('keydown', handleKeyDown);
+		document.addEventListener('pointerdown', handlePointerDown, true);
+		return () => {
+			window.removeEventListener('keydown', handleKeyDown);
+			document.removeEventListener('pointerdown', handlePointerDown, true);
+		};
+	}, [themeTemplatePreview]);
+
+	useEffect(() => {
+		const frame = window.requestAnimationFrame(() => {
+			logWorkspaceLayout('render');
+		});
+		const handleWindowResize = () => logWorkspaceLayout('window-resize');
+
+		window.addEventListener('resize', handleWindowResize);
+		return () => {
+			window.cancelAnimationFrame(frame);
+			window.removeEventListener('resize', handleWindowResize);
+		};
+	}, [logWorkspaceLayout]);
+
+	useEffect(() => {
+		const container = layoutRef.current;
+		if (!container) return;
+
+		const resizeObserver = new ResizeObserver(([entry]) => {
+			const {width, height} = entry.contentRect;
+			logWorkspaceLayout('resize-observer', {width, height});
+			const nextProjectListWidth = clamp(
+				projectListWidth,
+				PROJECT_LIST_MIN_WIDTH,
+				getProjectListMaxWidth(width, isMarketView)
+			);
+			const nextProjectListHeight = clamp(
+				projectListHeight,
+				PROJECT_LIST_MIN_HEIGHT,
+				getProjectListMaxHeight(height, isMarketView)
+			);
+			setProjectListWidth((current) =>
+				clamp(current, PROJECT_LIST_MIN_WIDTH, getProjectListMaxWidth(width, isMarketView))
+			);
+			setProjectListHeight((current) =>
+				clamp(current, PROJECT_LIST_MIN_HEIGHT, getProjectListMaxHeight(height, isMarketView))
+			);
+			setEditorWidth((current) =>
+				clamp(current, EDITOR_MIN_WIDTH, getEditorMaxWidth(width, nextProjectListWidth))
+			);
+			setEditorHeight((current) =>
+				clamp(current, EDITOR_MIN_HEIGHT, getEditorMaxHeight(height, nextProjectListHeight))
+			);
+		});
+
+		resizeObserver.observe(container);
+		return () => resizeObserver.disconnect();
+	}, [isMarketView, logWorkspaceLayout, projectListHeight, projectListWidth]);
+
+	const startProjectListResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+		const container = layoutRef.current;
+		if (!container) return;
+
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		isProjectListResizingRef.current = true;
+
+		const rect = container.getBoundingClientRect();
+
+		const onPointerMove = (moveEvent: PointerEvent) => {
+			if (!isProjectListResizingRef.current) return;
+
+			if (isWideLayout) {
+				const nextWidth = clamp(
+					moveEvent.clientX - rect.left,
+					PROJECT_LIST_MIN_WIDTH,
+					getProjectListMaxWidth(rect.width, isMarketView)
+				);
+				setProjectListWidth(nextWidth);
+				if (!isMarketView) {
+					setEditorWidth((current) => clamp(current, EDITOR_MIN_WIDTH, getEditorMaxWidth(rect.width, nextWidth)));
+				}
+			} else {
+				const nextHeight = clamp(
+					moveEvent.clientY - rect.top,
+					PROJECT_LIST_MIN_HEIGHT,
+					getProjectListMaxHeight(rect.height, isMarketView)
+				);
+				setProjectListHeight(nextHeight);
+				if (!isMarketView) {
+					setEditorHeight((current) => clamp(current, EDITOR_MIN_HEIGHT, getEditorMaxHeight(rect.height, nextHeight)));
+				}
+			}
+		};
+
+		const stopResize = () => {
+			isProjectListResizingRef.current = false;
+			document.body.style.cursor = '';
+			document.body.style.userSelect = '';
+			window.removeEventListener('pointermove', onPointerMove);
+			window.removeEventListener('pointerup', stopResize);
+			window.removeEventListener('pointercancel', stopResize);
+		};
+
+		document.body.style.cursor = isWideLayout ? 'col-resize' : 'row-resize';
+		document.body.style.userSelect = 'none';
+		window.addEventListener('pointermove', onPointerMove);
+		window.addEventListener('pointerup', stopResize);
+		window.addEventListener('pointercancel', stopResize);
+	}, [isMarketView, isWideLayout]);
+
+	const startEditorResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+		const container = layoutRef.current;
+		if (!container) return;
+
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		isResizingRef.current = true;
+
+		const rect = container.getBoundingClientRect();
+
+		const onPointerMove = (moveEvent: PointerEvent) => {
+			if (!isResizingRef.current) return;
+
+			if (isWideLayout) {
+				const nextWidth = moveEvent.clientX - rect.left - projectListWidth - RESIZER_SIZE;
+				setEditorWidth(clamp(
+					nextWidth,
+					EDITOR_MIN_WIDTH,
+					getEditorMaxWidth(rect.width, projectListWidth)
+				));
+			} else {
+				const nextHeight = moveEvent.clientY - rect.top - projectListHeight - RESIZER_SIZE;
+				setEditorHeight(clamp(
+					nextHeight,
+					EDITOR_MIN_HEIGHT,
+					getEditorMaxHeight(rect.height, projectListHeight)
+				));
+			}
+		};
+
+		const stopResize = () => {
+			isResizingRef.current = false;
+			document.body.style.cursor = '';
+			document.body.style.userSelect = '';
+			window.removeEventListener('pointermove', onPointerMove);
+			window.removeEventListener('pointerup', stopResize);
+			window.removeEventListener('pointercancel', stopResize);
+		};
+
+		document.body.style.cursor = isWideLayout ? 'col-resize' : 'row-resize';
+		document.body.style.userSelect = 'none';
+		window.addEventListener('pointermove', onPointerMove);
+		window.addEventListener('pointerup', stopResize);
+		window.addEventListener('pointercancel', stopResize);
+	}, [isWideLayout, projectListHeight, projectListWidth]);
+
+	const openProject = useCallback((project: StandaloneProject) => {
+		const nextPersonalInfo = {
+			...defaultPersonalInfo,
+			...project.personalInfo
+		};
+		const nextArticleInfo = {
+			...defaultArticleInfo,
+			...project.articleInfo
+		};
+		const projectWithNormalizedData = {
+			...project,
+			personalInfo: nextPersonalInfo,
+			articleInfo: nextArticleInfo
+		};
+		const nextSettings = mergeSettingsWithProject(settingsRef.current, projectWithNormalizedData);
+
+		setActiveProjectId(project.id);
+		markdownRef.current = project.markdown;
+		settingsRef.current = nextSettings;
+		setMarkdown(project.markdown);
+		setPersonalInfo(nextPersonalInfo);
+		setArticleInfo(nextArticleInfo);
+		setSettings(nextSettings);
+		writePersonalInfo(nextPersonalInfo);
+		writeArticleInfo(nextArticleInfo);
+		writeSettings(nextSettings);
+		setWorkspaceView('editor');
+	}, []);
+
+	const createProject = useCallback((projectInput?: {
+		title?: string;
+		markdown?: string;
+		settings?: Partial<ViteReactSettings>;
+	}) => {
+		const project = createStandaloneProject({
+			title: projectInput?.title,
+			markdown: projectInput?.markdown,
+			settings: {
+				...pickProjectSettings(settingsRef.current),
+				...(projectInput?.settings || {})
+			},
+			personalInfo,
+			articleInfo: defaultArticleInfo
+		});
+		setProjects((current) => [project, ...current]);
+		openProject(project);
+	}, [openProject, personalInfo]);
+
+	const createBlankProject = useCallback(() => {
+		if (blankProjectCreateLockRef.current) return;
+		if (currentDocumentTitle === UNTITLED_DOCUMENT_TITLE && markdownRef.current === BLANK_DOCUMENT_MARKDOWN) return;
+
+		blankProjectCreateLockRef.current = true;
+		setIsCreatingBlankProject(true);
+		createProject({
+			title: UNTITLED_DOCUMENT_TITLE,
+			markdown: BLANK_DOCUMENT_MARKDOWN
+		});
+	}, [createProject, currentDocumentTitle]);
+
+	const commitDocumentTitle = useCallback((title: string) => {
+		const nextTitle = normalizeDocumentTitle(title);
+		setDocumentTitleDraft(nextTitle);
+		setProjects((current) => current.map((project) =>
+			project.id === activeProjectId
+				? {
+					...project,
+					title: nextTitle,
+					updatedAt: new Date().toISOString()
+				}
+				: project
+		));
+	}, [activeProjectId]);
+
+	const openLovpenSection = useCallback((section: string) => {
+		window.dispatchEvent(new CustomEvent('lovpen-open-section', {detail: {section}}));
+	}, []);
+
+	const openTemplateMarket = useCallback(() => {
+		setWorkspaceView('template-market');
+	}, []);
+
+	const openThemeMarket = useCallback(() => {
+		setWorkspaceView('theme-market');
+	}, []);
+
+	const installThemeFromMarket = useCallback(async (template: Template) => {
+		const installedThemeId = `installed-${template.id}`;
+		const installedKits = await persistentStorageService.getTemplateKits();
+		const isInstalled = installedKits.some((kit) => {
+			const config = kit.configData as Partial<Template> | undefined;
+			return config?.id === installedThemeId;
+		});
+
+		if (isInstalled) {
+			new webAdapter.Notice(`主题已安装: ${template.name}`);
+			return;
+		}
+
+		await persistentStorageService.saveTemplateKit({
+			...template,
+			id: installedThemeId,
+			builtIn: false,
+			tags: [...(template.tags || [])]
+		}, template.name);
+		new webAdapter.Notice(`已安装主题: ${template.name}`);
+	}, []);
+
+	const cloneThemeFromMarket = useCallback(async (template: Template) => {
+		const clonedTheme: Template = {
+			...template,
+			id: `${template.id}-clone-${Date.now()}`,
+			name: `${template.name} 副本`,
+			builtIn: false,
+			tags: [...(template.tags || []), '自定义']
+		};
+
+		await persistentStorageService.saveTemplateKit(clonedTheme, clonedTheme.name);
+		new webAdapter.Notice(`已克隆主题: ${clonedTheme.name}`);
+	}, []);
+
+	const createProjectFromDocumentTemplate = useCallback((template: StandaloneDocumentTemplate) => {
+		createProject({
+			title: template.name,
+			markdown: template.markdown
+		});
+		new webAdapter.Notice(`已用模板创建文档: ${template.name}`);
+	}, [createProject]);
+
+	const openAuthPage = useCallback(() => {
+		const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+		window.location.assign(`/auth?redirect=${encodeURIComponent(redirect)}`);
+	}, []);
+
+	const deleteProject = useCallback((projectId: string) => {
+		if (projects.length <= 1) {
+			new webAdapter.Notice('至少保留一个文档');
+			return;
+		}
+
+		const projectIndex = projects.findIndex((project) => project.id === projectId);
+		const nextProjects = projects.filter((project) => project.id !== projectId);
+		setProjects(nextProjects);
+
+		if (projectId === activeProjectId) {
+			openProject(nextProjects[Math.min(projectIndex, nextProjects.length - 1)] || nextProjects[0]);
+		}
+
+		if (user && loadedLovstudioUserRef.current === user.id) {
+			void supabase
+				.from('lovpen_projects')
+				.delete()
+				.eq('id', projectId)
+				.eq('user_id', user.id)
+				.then(({error}) => {
+					if (!error) return;
+					const message = error.message || 'Lovstudio 删除失败';
+					setLovstudioSyncError(message);
+					new webAdapter.Notice(message);
+				});
+		}
+	}, [activeProjectId, openProject, projects, user]);
+
+	const getCurrentProjects = useCallback((touchActiveProject = false): StandaloneProject[] => {
+		const now = new Date().toISOString();
+		return projectsRef.current.map((project) =>
+			project.id === activeProjectId
+				? {
+					...project,
+					markdown: markdownRef.current,
+					settings: pickProjectSettings(settingsRef.current),
+					personalInfo,
+					articleInfo,
+					updatedAt: touchActiveProject ? now : project.updatedAt
+				}
+				: project
+		);
+	}, [activeProjectId, articleInfo, personalInfo]);
+
+	const saveProjectsToLovstudio = useCallback(async (projectsToSave: StandaloneProject[]) => {
+		if (!user || projectsToSave.length === 0) return;
+
+		const {data, error} = await supabase
+			.from('lovpen_projects')
+			.upsert(projectsToSave.map((project) => projectToLovstudioRow(project, user.id)), {onConflict: 'id'})
+			.select();
+
+		if (error) throw error;
+
+		const syncedAtById = new Map((data || []).map((row) => [row.id, row.updated_at]));
+		setProjects((current) => current.map((project) => {
+			const syncedAt = syncedAtById.get(project.id);
+			return syncedAt ? {...project, lovstudioSyncedAt: syncedAt} : project;
+		}));
+		setLovstudioSyncError(null);
+	}, [user]);
+
+	const loadProjectsFromLovstudio = useCallback(async (): Promise<StandaloneProject[]> => {
+		if (!user) return [];
+
+		const {data, error} = await supabase
+			.from('lovpen_projects')
+			.select('*')
+			.eq('user_id', user.id)
+			.order('updated_at', {ascending: false});
+
+		if (error) throw error;
+		return (data || [])
+			.map(projectFromLovstudioRow)
+			.filter((project): project is StandaloneProject => Boolean(project));
+	}, [user]);
+
+	const syncProjectsWithLovstudio = useCallback(async () => {
+		if (!user || syncInFlightRef.current) return;
+		syncInFlightRef.current = true;
+		setLovstudioSyncError(null);
+		try {
+			const localProjects = getCurrentProjects(false);
+			const remoteProjects = await loadProjectsFromLovstudio();
+			const mergedProjects = mergeProjectsByUpdatedAt(localProjects, remoteProjects);
+			const nextProjects = mergedProjects.length ? mergedProjects : localProjects;
+			const nextActiveProject = nextProjects.find((project) => project.id === activeProjectId) || nextProjects[0];
+
+			setProjects(nextProjects);
+			if (nextActiveProject && nextActiveProject.id !== activeProjectId) {
+				openProject(nextActiveProject);
+			}
+			await saveProjectsToLovstudio(nextProjects);
+			loadedLovstudioUserRef.current = user.id;
+		} catch (error) {
+			const message = error instanceof Error ? error.message : 'Lovstudio 同步失败';
+			setLovstudioSyncError(message);
+			new webAdapter.Notice(message);
+		} finally {
+			syncInFlightRef.current = false;
+		}
+	}, [
+		activeProjectId,
+		getCurrentProjects,
+		loadProjectsFromLovstudio,
+		openProject,
+		saveProjectsToLovstudio,
+		user
+	]);
+
+	useEffect(() => {
+		if (authLoading) return;
+		if (!user) {
+			loadedLovstudioUserRef.current = null;
+			syncInFlightRef.current = false;
+			setLovstudioSyncError(null);
+			return;
+		}
+		if (loadedLovstudioUserRef.current === user.id) return;
+
+		void syncProjectsWithLovstudio();
+	}, [authLoading, syncProjectsWithLovstudio, user]);
+
+	useEffect(() => {
+		if (!user) return;
+
+		const syncVisibleProjects = () => {
+			if (document.visibilityState === 'hidden') return;
+			void syncProjectsWithLovstudio();
+		};
+
+		window.addEventListener('focus', syncVisibleProjects);
+		window.addEventListener('online', syncVisibleProjects);
+		document.addEventListener('visibilitychange', syncVisibleProjects);
+
+		return () => {
+			window.removeEventListener('focus', syncVisibleProjects);
+			window.removeEventListener('online', syncVisibleProjects);
+			document.removeEventListener('visibilitychange', syncVisibleProjects);
+		};
+	}, [syncProjectsWithLovstudio, user]);
+
+	useEffect(() => {
+		if (!user || loadedLovstudioUserRef.current !== user.id) return;
+		const unsyncedProjects = projects.filter((project) => !isProjectSyncedToLovstudio(project));
+		if (!unsyncedProjects.length) return;
+
+		if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+		syncTimerRef.current = window.setTimeout(() => {
+			void saveProjectsToLovstudio(unsyncedProjects).catch((error) => {
+				const message = error instanceof Error ? error.message : 'Lovstudio 同步失败';
+				setLovstudioSyncError(message);
+			});
+		}, 900);
+
+		return () => {
+			if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+		};
+	}, [projects, saveProjectsToLovstudio, user]);
+
+	const handleAccountClick = useCallback(() => {
+		if (user) {
+			openLovpenSection('personal');
+			return;
+		}
+		openAuthPage();
+	}, [openAuthPage, openLovpenSection, user]);
+
+	const handleSignOut = useCallback(async (event: React.MouseEvent<HTMLButtonElement>) => {
+		event.stopPropagation();
+		try {
+			await signOut();
+			new webAdapter.Notice('已退出 Lovstudio');
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '退出失败');
+		}
+	}, [signOut]);
+
+	const updateSettings = useCallback((update: Partial<ViteReactSettings>) => {
+		setSettings((current) => {
+			const next = {
+				...current,
+				...update,
+				personalInfo: {
+					...current.personalInfo,
+					...(update.personalInfo || {})
+				}
+			};
+			writeSettings(next);
+			return next;
+		});
+	}, []);
+
+	const applyTemplateKit = useCallback(async (kitId: string) => {
+		const customKits = (await persistentStorageService.getTemplateKits())
+			.map((kit) => kit.configData as Template)
+			.filter(Boolean);
+		const template = [...getBuiltInTemplateKits(), ...customKits].find((item) => item.id === kitId);
+		if (!template) {
+			new webAdapter.Notice(`未找到模板: ${kitId}`);
+			return;
+		}
+
+		updateSettings({
+			defaultStyle: template.theme || settingsRef.current.defaultStyle,
+			defaultHighlight: template.codeHighlight || settingsRef.current.defaultHighlight,
+			defaultTemplate: template.htmlLayout ? template.htmlLayout.replace(/\.html$/, '') : '',
+			useTemplate: Boolean(template.htmlLayout),
+			enableThemeColor: Boolean(template.customThemeColor),
+			themeColor: template.customThemeColor || settingsRef.current.themeColor
+		});
+		new webAdapter.Notice(`已应用模板: ${template.name}`);
+	}, [updateSettings]);
+
+	const uploadDataUrl = useCallback(async (name: string, dataUrl: string) => {
+		const cloudStorage = settingsRef.current.cloudStorage;
+		if (!cloudStorage || !isCloudConfigComplete(cloudStorage)) {
+			return {success: false, error: '请先在设置中启用七牛云存储'};
+		}
+
+		const blob = await (await fetch(dataUrl)).blob();
+		const file = new File([blob], name, {type: 'image/png'});
+		const uploaded = await uploadToQiniu(file, cloudStorage);
+		saveUploadedImages([uploaded, ...getUploadedImages()]);
+		return {success: true, imageUrl: uploaded.url};
+	}, []);
+
+	useEffect(() => {
+		window.lovpenReactAPI = {
+			loadTemplateKits: async () => {
+				const customKits = (await persistentStorageService.getTemplateKits())
+					.map((kit) => kit.configData as Template)
+					.filter(Boolean);
+				return [...getBuiltInTemplateKits(), ...customKits];
+			},
+			loadTemplates: async () => getStandaloneTemplateNames(),
+			onKitApply: applyTemplateKit,
+			onKitCreate: async (basicInfo: any) => {
+				const current = settingsRef.current;
+				const template: Template = {
+					id: basicInfo.id,
+					name: basicInfo.name,
+					description: basicInfo.description || '',
+					author: basicInfo.author || 'User',
+					version: basicInfo.version || '1.0.0',
+					tags: basicInfo.tags || [],
+					theme: current.defaultStyle,
+					codeHighlight: current.defaultHighlight,
+					customThemeColor: current.enableThemeColor ? current.themeColor : undefined,
+					htmlLayout: current.useTemplate && current.defaultTemplate ? `${current.defaultTemplate}.html` : ''
+				};
+				await persistentStorageService.saveTemplateKit(template, template.name);
+				new webAdapter.Notice('模板已创建');
+			},
+			onKitDelete: async (kitId: string) => {
+				const storedKits = await persistentStorageService.getTemplateKits();
+				const storedKit = storedKits.find((kit) => {
+					const config = kit.configData as Partial<Template> | undefined;
+					return kit.id === kitId || config?.id === kitId;
+				});
+				if (!storedKit) {
+					new webAdapter.Notice('未找到模板');
+					return;
+				}
+				await persistentStorageService.deleteTemplateKit(storedKit.id);
+				new webAdapter.Notice('模板已删除');
+			},
+			onKitExport: async (kitId: string) => {
+				const templates = await window.lovpenReactAPI.loadTemplateKits();
+				return templates.find((template) => template.id === kitId) || null;
+			},
+			onKitImport: async (template: Template) => {
+				await persistentStorageService.saveTemplateKit(template, template.name);
+				new webAdapter.Notice('模板已导入');
+			},
+			onSettingsChange: updateSettings,
+			onPersonalInfoChange: (info: PersonalInfo) => {
+				setPersonalInfo(info);
+				writePersonalInfo(info);
+				updateSettings({personalInfo: info});
+			},
+			onArticleInfoChange: (info) => {
+				const next = {
+					...defaultArticleInfo,
+					...info
+				};
+				setArticleInfo(next);
+				writeArticleInfo(next);
+			},
+			onSaveSettings: () => {
+				writeSettings(settingsRef.current);
+				new webAdapter.Notice('设置已保存');
+			},
+			persistentStorage: persistentStorageService,
+			requestUrl: webAdapter.requestUrl,
+			uploadCodeBlockAsImage: async (codeContent: string, imageDataUrl: string) => {
+				const result = await uploadDataUrl(`codeblock-${Date.now()}.png`, imageDataUrl);
+				if (result.success && result.imageUrl) {
+					const normalizedInput = codeContent.split('\n').map((line) => line.trimEnd()).join('\n').trim();
+					const pattern = /```(\w*)\n([\s\S]*?)\n```/g;
+					const nextMarkdown = markdownRef.current.replace(pattern, (block, _lang, blockContent) => {
+						const normalizedBlock = String(blockContent).split('\n').map((line) => line.trimEnd()).join('\n').trim();
+						return normalizedBlock === normalizedInput ? `![](${result.imageUrl})` : block;
+					});
+					setMarkdown(nextMarkdown);
+				}
+				return result;
+			},
+			uploadTableAsImage: async (tableMarkdown: string, imageDataUrl: string) => {
+				const result = await uploadDataUrl(`table-${Date.now()}.png`, imageDataUrl);
+				if (result.success && result.imageUrl) {
+					setMarkdown((current) => current.includes(tableMarkdown)
+						? current.replace(tableMarkdown, `![](${result.imageUrl})`)
+						: current
+					);
+				}
+				return result;
+			}
+		};
+	}, [applyTemplateKit, updateSettings, uploadDataUrl]);
+
+	const articleHTML = useMemo(
+		() => renderStandaloneArticle(markdown, settings, articleInfo, personalInfo),
+		[articleInfo, markdown, personalInfo, settings]
+	);
+
+	const cssContent = useMemo(() => composeStandaloneCSS(settings), [settings]);
+	const documentTemplatePreviews = useMemo(() =>
+		new Map<string, string>(STANDALONE_DOCUMENT_TEMPLATES.map<[string, string]>((template) => [
+			template.id,
+			createDocumentTemplatePreviewSrcDoc(
+				cssContent,
+				renderStandaloneArticle(template.markdown, settings, articleInfo, personalInfo)
+			)
+		])),
+	[articleInfo, cssContent, personalInfo, settings]);
+	const activeDocumentTemplatePreview = useMemo(() =>
+		documentTemplatePreview
+			? STANDALONE_DOCUMENT_TEMPLATES.find((template) => template.id === documentTemplatePreview.templateId) || null
+			: null,
+	[documentTemplatePreview]);
+	const moveDocumentTemplatePreview = useCallback((
+		templateId: string,
+		event: React.PointerEvent<HTMLDivElement>
+	) => {
+		if (!isWideLayout) {
+			setDocumentTemplatePreview(null);
+			return;
+		}
+
+		setDocumentTemplatePreview({
+			templateId,
+			...getDocumentTemplatePreviewPosition(event.clientX, event.clientY)
+		});
+	}, [isWideLayout]);
+	const openThemeTemplatePreview = useCallback((
+		templateId: string,
+		event: React.MouseEvent<HTMLButtonElement>
+	) => {
+		if (!isWideLayout) {
+			setThemeTemplatePreview(null);
+			return;
+		}
+
+		setThemeTemplatePreview({
+			templateId,
+			...getDocumentTemplatePreviewPosition(event.clientX, event.clientY)
+		});
+	}, [isWideLayout]);
+
+	const closeThemePreviewOnFocusLeave = useCallback((event: React.FocusEvent<HTMLDivElement>) => {
+		const panel = event.currentTarget;
+		window.setTimeout(() => {
+			const activeElement = document.activeElement;
+			if (activeElement && panel.contains(activeElement)) return;
+			setThemeTemplatePreview(null);
+		}, 0);
+	}, []);
+
+	const scrollThemePreviewFrame = useCallback((key: string) => {
+		const frameWindow = themePreviewFrameRef.current?.contentWindow;
+		if (!frameWindow) return false;
+
+		const viewportHeight = frameWindow.innerHeight || 560;
+		const scrollBy = (top: number) => frameWindow.scrollBy({top, behavior: 'smooth'});
+
+		switch (key) {
+			case 'ArrowDown':
+				scrollBy(80);
+				return true;
+			case 'ArrowUp':
+				scrollBy(-80);
+				return true;
+			case 'PageDown':
+				scrollBy(viewportHeight * 0.85);
+				return true;
+			case 'PageUp':
+				scrollBy(-viewportHeight * 0.85);
+				return true;
+			case 'Home':
+				frameWindow.scrollTo({top: 0, behavior: 'smooth'});
+				return true;
+			case 'End':
+				frameWindow.scrollTo({top: frameWindow.document.documentElement.scrollHeight, behavior: 'smooth'});
+				return true;
+			default:
+				return false;
+		}
+	}, []);
+
+	const handleThemePreviewKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			setThemeTemplatePreview(null);
+			return;
+		}
+
+		if (scrollThemePreviewFrame(event.key)) {
+			event.preventDefault();
+		}
+	}, [scrollThemePreviewFrame]);
+
+	const handleThemePreviewFrameLoad = useCallback((event: React.SyntheticEvent<HTMLIFrameElement>) => {
+		const frameWindow = event.currentTarget.contentWindow;
+		if (!frameWindow) return;
+
+		const handleKeyDown = (keyEvent: KeyboardEvent) => {
+			if (keyEvent.key !== 'Escape') return;
+			keyEvent.preventDefault();
+			setThemeTemplatePreview(null);
+		};
+
+		frameWindow.addEventListener('keydown', handleKeyDown);
+	}, []);
+
+	const builtInTemplateKits = useMemo(() =>
+		getBuiltInTemplateKits().filter((template) => template.id !== 'raw'),
+	[]);
+	const previewThemeTemplate = useMemo(() =>
+		themeTemplatePreview
+			? builtInTemplateKits.find((template) => template.id === themeTemplatePreview.templateId) || null
+			: null,
+	[builtInTemplateKits, themeTemplatePreview]);
+	const themePreviewSettings = useMemo(() =>
+		previewThemeTemplate
+			? {
+				...settings,
+				...templateToProjectSettings(previewThemeTemplate, settings)
+			}
+			: settings,
+	[previewThemeTemplate, settings]);
+	const themePreviewMarkdown = markdown.trim() ? markdown : STANDALONE_SAMPLE_MARKDOWN;
+	const themePreviewSrcDoc = useMemo(() =>
+		previewThemeTemplate
+			? createDocumentTemplatePreviewSrcDoc(
+				composeStandaloneCSS(themePreviewSettings),
+				renderStandaloneArticle(themePreviewMarkdown, themePreviewSettings, articleInfo, personalInfo)
+			)
+			: '',
+	[articleInfo, personalInfo, previewThemeTemplate, themePreviewMarkdown, themePreviewSettings]);
+	const copyArticle = useCallback(async (mode?: string) => {
+		if (mode === 'pdf') {
+			window.print();
+			return;
+		}
+
+		if (mode === 'image') {
+			const result = findScreenshotElement(document);
+			if (!result) {
+				new webAdapter.Notice('未找到文章内容，无法生成图片');
+				return;
+			}
+
+			const codeBlockScale = isPreviewRenderPluginEnabled(settings, 'code-block-scale')
+				? applyCodeBlockScale(result.element)
+				: null;
+			const dataUrl = await domToPng(result.element, {quality: 1, scale: 2});
+			codeBlockScale?.restore();
+			const blob = await (await fetch(dataUrl)).blob();
+			await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
+			new webAdapter.Notice('已复制图片到剪贴板');
+			return;
+		}
+
+		const articleElement = document.querySelector('#article-section') || document.querySelector('.lovpen');
+		const wechatCopyRoot = document.querySelector(LOVPEN_WECHAT_COPY_ROOT_SELECTOR);
+		const wechatRenderer = wechatCopyRoot?.querySelector('.lovpen-renderer') || document.querySelector('.lovpen-renderer');
+		const copyElement = mode === 'wechat' ? (wechatRenderer || wechatCopyRoot || articleElement) : articleElement;
+		if (!copyElement) {
+			new webAdapter.Notice('未找到文章内容');
+			return;
+		}
+
+		const htmlContent = mode === 'wechat'
+			? extractWechatClipboardHTML(copyElement, (copyElement as HTMLElement).outerHTML, {
+				styleSourceElement: copyElement,
+				backgroundSourceElement: wechatCopyRoot || copyElement
+			})
+			: (copyElement as HTMLElement).outerHTML;
+
+		await navigator.clipboard.write([new ClipboardItem({
+			'text/html': new Blob([htmlContent], {type: 'text/html'})
+		})]);
+
+		const modeText = mode === 'wechat' ? '（微信公众号格式）' :
+			mode === 'zhihu' ? '（知乎格式）' :
+				mode === 'xiaohongshu' ? '（小红书格式）' :
+					mode === 'html' ? '（HTML格式）' : '';
+		new webAdapter.Notice(`已复制到剪贴板${modeText}`);
+	}, [settings]);
+
+	return (
+		<div className="h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4">
+			<div
+				ref={layoutRef}
+				className="grid h-full overflow-hidden rounded-lg border border-[#D8D2C4] bg-[#FDFCF9] shadow-[0_18px_48px_rgba(47,43,37,0.12)]"
+				style={{
+					width: `min(100%, ${WORKSPACE_MAX_WIDTH_CSS_PX}px)`,
+					marginInline: 'auto',
+					...(isWideLayout
+						? isMarketView
+							? {
+							gridTemplateColumns: `${projectListWidth}px ${RESIZER_SIZE}px minmax(0, 1fr)`,
+							gridTemplateRows: 'minmax(0, 1fr)'
+						}
+							: {
+							gridTemplateColumns: `${projectListWidth}px ${RESIZER_SIZE}px ${editorWidth}px ${RESIZER_SIZE}px minmax(0, 1fr)`,
+							gridTemplateRows: 'minmax(0, 1fr)'
+						}
+						: isMarketView
+							? {
+							gridTemplateColumns: 'minmax(0, 1fr)',
+							gridTemplateRows: `${projectListHeight}px ${RESIZER_SIZE}px minmax(0, 1fr)`
+						}
+							: {
+							gridTemplateColumns: 'minmax(0, 1fr)',
+							gridTemplateRows: `${projectListHeight}px ${RESIZER_SIZE}px ${editorHeight}px ${RESIZER_SIZE}px minmax(0, 1fr)`
+						})
+				}}
+			>
+					<aside className="flex min-w-0 flex-col border-b border-[#D8D2C4] bg-[#F5F3EC] lg:border-b-0 lg:border-r">
+							<div className="border-b border-[#E1DED4] px-3 py-3">
+								<div className="flex items-center gap-2">
+									<LovpenLogo className="h-7 w-7 flex-shrink-0 text-[#D97757]" />
+									<div className="min-w-0">
+										<div className="truncate text-sm font-semibold text-[#181818]">Lovpen</div>
+										<div className="text-[10px] leading-3 text-[#87867F]">v{packageJson.version}</div>
+									</div>
+								</div>
+								<div className="mt-3 grid gap-1.5">
+									<button
+										type="button"
+										disabled={isNewProjectDisabled}
+										className="flex h-9 w-full items-center gap-2 rounded-md border border-[#CC785C] bg-[#CC785C] px-2.5 text-left text-sm font-medium text-white shadow-sm hover:bg-[#B9654C] disabled:cursor-not-allowed disabled:border-[#D8D2C4] disabled:bg-[#E5E0D6] disabled:text-[#8A8175] disabled:shadow-none"
+										onClick={createBlankProject}
+									>
+										<Plus size={15} strokeWidth={1.8} />
+										<span>新建文档</span>
+									</button>
+									<button
+										type="button"
+										className={`flex h-9 w-full items-center gap-2 rounded-md border px-2.5 text-left text-sm font-medium transition-colors ${
+											isTemplateMarketView
+												? 'border-[#CC785C] bg-white text-[#B9654C]'
+												: 'border-[#D8D2C4] bg-white text-[#4F4B45] hover:bg-[#F2F0EA]'
+										}`}
+										onClick={openTemplateMarket}
+									>
+										<FileText size={15} strokeWidth={1.8} />
+										<span>模板市场</span>
+									</button>
+									<button
+										type="button"
+										className={`flex h-9 w-full items-center gap-2 rounded-md border px-2.5 text-left text-sm font-medium transition-colors ${
+											isThemeMarketView
+												? 'border-[#CC785C] bg-white text-[#B9654C]'
+												: 'border-[#D8D2C4] bg-white text-[#4F4B45] hover:bg-[#F2F0EA]'
+										}`}
+										onClick={openThemeMarket}
+									>
+										<Palette size={15} strokeWidth={1.8} />
+										<span>主题市场</span>
+									</button>
+								</div>
+							</div>
+						<div className="min-h-0 flex-1 overflow-y-auto p-2">
+							{projects.map((project) => {
+								const isActive = project.id === activeProjectId;
+								const isSynced = isProjectSyncedToLovstudio(project);
+								return (
+									<div
+										key={project.id}
+										className={`mb-1 flex items-start gap-1 rounded-md border px-2 py-2 ${
+											isActive
+												? 'border-[#CC785C] bg-white shadow-sm'
+												: 'border-transparent hover:border-[#E1DED4] hover:bg-white/70'
+										}`}
+									>
+										<button
+											type="button"
+											className="min-w-0 flex-1 text-left"
+											onClick={() => openProject(project)}
+										>
+											<div className="truncate text-sm font-medium text-[#26231F]">
+												{project.title}
+											</div>
+											<div className="mt-1 flex items-center gap-2 text-[11px] text-[#7A7469]">
+												<span>{formatProjectTime(project.updatedAt)}</span>
+												{user ? (
+													<span className={`inline-flex items-center gap-1 ${isSynced ? 'text-[#5E7C5A]' : 'text-[#9A7358]'}`}>
+														<Cloud size={12} strokeWidth={1.8} />
+														{isSynced ? '已同步' : '待同步'}
+													</span>
+												) : null}
+											</div>
+										</button>
+										<button
+											type="button"
+											aria-label={`删除文档 ${project.title}`}
+											className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-[#8A8175] hover:bg-[#F1E3DC] hover:text-[#A5482D]"
+											onClick={() => deleteProject(project.id)}
+										>
+											<Trash2 size={14} strokeWidth={1.8} />
+										</button>
+									</div>
+								);
+							})}
+						</div>
+						<div className="border-t border-[#E1DED4] p-3">
+							<div className="flex items-center gap-2 rounded-md border border-[#E1DED4] bg-white px-2.5 py-2">
+								<button
+									type="button"
+									className="flex min-w-0 flex-1 items-center gap-2 text-left"
+									onClick={handleAccountClick}
+								>
+									{profile?.avatar_url ? (
+										<img
+											src={profile.avatar_url}
+											alt="Lovstudio 头像"
+											className="h-8 w-8 flex-shrink-0 rounded-full object-cover"
+										/>
+									) : (
+										<AvatarPreview
+											config={user ? undefined : articleInfo.authorAvatar || personalInfo.avatar}
+											userName={accountDisplayName}
+											size="xs"
+											className="flex-shrink-0"
+										/>
+									)}
+									<div className="min-w-0 flex-1">
+										<div className="truncate text-sm font-medium text-[#26231F]">
+											{authLoading ? '加载账号' : accountDisplayName}
+										</div>
+										<div className="truncate text-[11px] text-[#7A7469]">
+											{accountMeta}
+										</div>
+									</div>
+									{user ? null : (
+										<User size={14} strokeWidth={1.8} className="flex-shrink-0 text-[#8A8175]" />
+									)}
+								</button>
+								{user && (
+									<button
+										type="button"
+										aria-label="退出 Lovstudio"
+										className="grid h-7 w-7 flex-shrink-0 place-items-center rounded-md text-[#8A8175] hover:bg-[#F1E3DC] hover:text-[#A5482D]"
+										onClick={handleSignOut}
+									>
+										<LogOut size={14} strokeWidth={1.8} />
+									</button>
+								)}
+							</div>
+						</div>
+						</aside>
+						<div
+							role="separator"
+							aria-label="调整文档列表大小"
+							aria-orientation={isWideLayout ? 'vertical' : 'horizontal'}
+							className="group relative bg-transparent"
+							style={{
+								cursor: isWideLayout ? 'col-resize' : 'row-resize',
+								touchAction: 'none'
+							}}
+							onPointerDown={startProjectListResize}
+						/>
+							{isMarketView ? (
+								<main className="min-w-0 overflow-hidden bg-[#FDFCF9]">
+									<div className="flex h-full min-h-0 flex-col">
+										<div className="flex min-h-14 items-center justify-between gap-3 border-b border-[#E8E3D8] bg-[#FDFCF9] px-4 py-3 lg:px-6">
+											<div className="min-w-0">
+												<div className="flex items-center gap-2 text-base font-semibold text-[#181818]">
+													{isTemplateMarketView ? (
+														<FileText size={18} strokeWidth={1.8} className="text-[#CC785C]" />
+													) : (
+														<Palette size={18} strokeWidth={1.8} className="text-[#CC785C]" />
+													)}
+													<span>{isTemplateMarketView ? '模板市场' : '主题市场'}</span>
+												</div>
+												<div className="mt-0.5 truncate text-xs text-[#7A7469]">
+													当前文档：{currentDocumentTitle}
+												</div>
+											</div>
+										<button
+											type="button"
+											className="inline-flex h-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-xs font-medium text-[#4F4B45] hover:bg-[#F2F0EA]"
+											onClick={() => setWorkspaceView('editor')}
+										>
+											<ArrowLeft size={14} strokeWidth={1.8} />
+											<span>返回文档</span>
+										</button>
+										</div>
+										<div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 lg:px-6 lg:py-5">
+											<div className="mx-auto max-w-6xl">
+												{isTemplateMarketView ? (
+													<>
+														<div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+															<div className="min-w-0">
+																<h1 className="text-xl font-semibold tracking-normal text-[#181818]">选择文档模板</h1>
+																<p className="mt-1 text-sm leading-6 text-[#6E675D]">
+																	从示例文档开始，新建后可直接编辑正文与预览。
+																</p>
+															</div>
+															<div className="rounded-md border border-[#E1DED4] bg-[#F5F3EC] px-3 py-2 text-xs text-[#7A7469]">
+																{STANDALONE_DOCUMENT_TEMPLATES.length} 个文档模板
+															</div>
+														</div>
+															<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+																{STANDALONE_DOCUMENT_TEMPLATES.map((template) => (
+																		<div
+																			key={template.id}
+																			className="relative isolate flex min-h-[220px] flex-col rounded-md border border-[#E1DED4] bg-white p-4 shadow-sm transition-colors hover:z-40 hover:border-[#CC785C] focus-within:z-40"
+																			onPointerEnter={(event) => moveDocumentTemplatePreview(template.id, event)}
+																			onPointerMove={(event) => moveDocumentTemplatePreview(template.id, event)}
+																			onPointerLeave={() => setDocumentTemplatePreview(null)}
+																			onBlur={() => setDocumentTemplatePreview(null)}
+																		>
+																			<div className="mb-3 min-w-0">
+																				<div className="truncate text-sm font-semibold text-[#26231F]">
+																					{template.name}
+																			</div>
+																			<div className="mt-0.5 text-[11px] text-[#8A8175]">Markdown 示例</div>
+																		</div>
+																		<p className="line-clamp-3 min-h-[60px] text-xs leading-5 text-[#6E675D]">
+																			{template.description}
+																		</p>
+																		<div className="mt-3 flex flex-wrap gap-1.5">
+																			{template.tags.map((tag) => (
+																				<span
+																					key={tag}
+																					className="rounded bg-[#F5F3EC] px-1.5 py-0.5 text-[10px] text-[#7A7469]"
+																				>
+																					{tag}
+																				</span>
+																			))}
+																		</div>
+																		<div className="relative z-20 mt-auto pt-4">
+																			<button
+																				type="button"
+																				className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-[#CC785C] bg-[#CC785C] px-2 text-xs text-white hover:bg-[#B9654C]"
+																				onClick={() => createProjectFromDocumentTemplate(template)}
+																			>
+																				<FilePlus2 size={13} strokeWidth={1.8} />
+																				<span>用此模板新建文档</span>
+																			</button>
+																		</div>
+																		</div>
+																	))}
+																</div>
+																{documentTemplatePreview && activeDocumentTemplatePreview ? (
+																	<div
+																		aria-hidden="true"
+																		className="pointer-events-none fixed z-50 hidden flex-col overflow-hidden rounded-md border border-[#D8D2C4] bg-white shadow-[0_18px_48px_rgba(79,75,69,0.24)] lg:flex"
+																		style={{
+																			left: documentTemplatePreview.left,
+																			top: documentTemplatePreview.top,
+																			width: documentTemplatePreview.width,
+																			height: documentTemplatePreview.height
+																		}}
+																	>
+																		<div className="flex h-7 flex-shrink-0 items-center justify-between border-b border-[#E8E3D8] bg-[#F7F4EE] px-2.5 text-[11px] font-medium text-[#6E675D]">
+																			<span>文档预览</span>
+																			<span className="text-[#A69D90]">{activeDocumentTemplatePreview.name}</span>
+																		</div>
+																		<div className="min-h-0 flex-1 overflow-hidden bg-[#FDFCF9]">
+																			<iframe
+																				title={`${activeDocumentTemplatePreview.name} 文档预览`}
+																				tabIndex={-1}
+																				aria-hidden="true"
+																				sandbox=""
+																				srcDoc={documentTemplatePreviews.get(activeDocumentTemplatePreview.id) || ''}
+																				className="border-0 bg-[#FDFCF9]"
+																				style={{
+																					width: documentTemplatePreview.width * 2,
+																					height: (documentTemplatePreview.height - 28) * 2,
+																					transform: 'scale(0.5)',
+																					transformOrigin: 'top left'
+																				}}
+																			/>
+																		</div>
+																	</div>
+																) : null}
+														</>
+												) : (
+														<>
+															<div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+																<div className="min-w-0">
+																	<h1 className="text-xl font-semibold tracking-normal text-[#181818]">选择排版主题</h1>
+																	<p className="mt-1 text-sm leading-6 text-[#6E675D]">
+																		安装后可在主题套装中选择，克隆后会生成一份可管理的自定义主题。
+																	</p>
+																</div>
+																<div className="rounded-md border border-[#E1DED4] bg-[#F5F3EC] px-3 py-2 text-xs text-[#7A7469]">
+																	{builtInTemplateKits.length} 套内置主题
+																</div>
+															</div>
+																<div className="grid gap-3">
+																	<div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+																	{builtInTemplateKits.map((template) => {
+																		const isPreviewed = previewThemeTemplate?.id === template.id;
+
+																		return (
+																				<div
+																					key={template.id}
+																					className={`flex min-h-[204px] flex-col rounded-md border bg-white p-4 shadow-sm transition-[border-color,box-shadow] ${
+																						isPreviewed
+																							? 'border-[#CC785C] shadow-[0_10px_28px_rgba(79,75,69,0.12)]'
+																							: 'border-[#E1DED4] hover:border-[#CC785C]/70 hover:shadow-md'
+																						}`}
+																					>
+																				<div className="mb-3 flex items-start justify-between gap-3">
+																					<div className="min-w-0">
+																						<div className="truncate text-sm font-semibold text-[#26231F]">
+																							{template.name}
+																						</div>
+																						<div className="mt-0.5 text-[11px] text-[#8A8175]">
+																							{template.author || 'Lovpen Team'}
+																						</div>
+																					</div>
+																					{template.customThemeColor ? (
+																						<span
+																							className="h-6 w-6 flex-shrink-0 rounded-full border border-black/10"
+																							style={{backgroundColor: template.customThemeColor}}
+																						/>
+																					) : null}
+																				</div>
+																				<p className="line-clamp-3 min-h-[60px] text-xs leading-5 text-[#6E675D]">
+																					{template.description || '通用排版主题'}
+																				</p>
+																				<div className="mt-3 flex flex-wrap gap-1.5">
+																					{(template.tags || []).slice(0, 4).map((tag) => (
+																						<span
+																							key={tag}
+																							className="rounded bg-[#F5F3EC] px-1.5 py-0.5 text-[10px] text-[#7A7469]"
+																						>
+																							{tag}
+																						</span>
+																					))}
+																				</div>
+																					<div className="mt-auto grid grid-cols-3 gap-2 pt-4">
+																							<button
+																								type="button"
+																								data-theme-preview-trigger="true"
+																								className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2 text-xs text-[#4F4B45] hover:bg-[#F2F0EA]"
+																								onClick={(event) => openThemeTemplatePreview(template.id, event)}
+																							>
+																							<Eye size={13} strokeWidth={1.8} />
+																							<span>预览</span>
+																						</button>
+																						<button
+																							type="button"
+																							className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#CC785C] bg-[#CC785C] px-2 text-xs text-white hover:bg-[#B9654C]"
+																						onClick={() => installThemeFromMarket(template)}
+																					>
+																						<Download size={13} strokeWidth={1.8} />
+																						<span>安装主题</span>
+																					</button>
+																					<button
+																						type="button"
+																						className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2 text-xs text-[#4F4B45] hover:bg-[#F2F0EA]"
+																						onClick={() => cloneThemeFromMarket(template)}
+																					>
+																						<CopyPlus size={13} strokeWidth={1.8} />
+																						<span>克隆主题</span>
+																					</button>
+																				</div>
+																			</div>
+																		);
+																	})}
+																</div>
+																	{themeTemplatePreview && previewThemeTemplate ? (
+																		<div
+																			ref={themePreviewPanelRef}
+																			tabIndex={-1}
+																			className="fixed z-50 hidden flex-col overflow-hidden rounded-md border border-[#D8D2C4] bg-white shadow-[0_18px_48px_rgba(79,75,69,0.24)] outline-none lg:flex"
+																			onBlur={closeThemePreviewOnFocusLeave}
+																			onKeyDown={handleThemePreviewKeyDown}
+																			style={{
+																				left: themeTemplatePreview.left,
+																				top: themeTemplatePreview.top,
+																				width: themeTemplatePreview.width,
+																				height: themeTemplatePreview.height
+																			}}
+																		>
+																			<div className="flex h-12 flex-shrink-0 items-center justify-between gap-3 border-b border-[#E8E3D8] bg-[#F7F4EE] px-3">
+																				<div className="min-w-0">
+																					<div className="truncate text-xs font-semibold text-[#26231F]">
+																						{previewThemeTemplate.name}
+																					</div>
+																					<div className="mt-0.5 flex gap-1.5 overflow-hidden">
+																						{[
+																							{key: 'theme', value: previewThemeTemplate.theme},
+																							{key: 'highlight', value: previewThemeTemplate.codeHighlight}
+																						]
+																							.filter((item) => Boolean(item.value))
+																							.map((item) => (
+																								<span
+																									key={item.key}
+																									className="rounded bg-white px-1.5 py-0.5 text-[10px] text-[#7A7469]"
+																								>
+																									{item.value}
+																								</span>
+																							))}
+																					</div>
+																				</div>
+																				<span className="flex-shrink-0 text-[11px] font-medium text-[#6E675D]">主题预览</span>
+																			</div>
+																			<div className="min-h-0 flex-1 overflow-hidden bg-[#FDFCF9]">
+																				<iframe
+																					ref={themePreviewFrameRef}
+																					title={`${previewThemeTemplate.name} 主题预览`}
+																					tabIndex={-1}
+																					sandbox="allow-same-origin"
+																					srcDoc={themePreviewSrcDoc}
+																					className="h-full w-full border-0 bg-[#FDFCF9]"
+																					onLoad={handleThemePreviewFrameLoad}
+																				/>
+																			</div>
+																		</div>
+																	) : null}
+															</div>
+														</>
+												)}
+											</div>
+										</div>
+									</div>
+								</main>
+						) : (
+								<>
+										<aside className="flex min-w-0 flex-col border-b border-[#D8D2C4] bg-[#F9F9F7] lg:border-b-0 lg:border-r">
+											<div className="flex h-12 items-center border-b border-[#E8E6DC] px-4">
+												<input
+													type="text"
+													aria-label="文档标题"
+													value={documentTitleDraft}
+													onChange={(event) => setDocumentTitleDraft(event.target.value)}
+													onBlur={() => commitDocumentTitle(documentTitleDraft)}
+													onKeyDown={(event) => {
+														if (event.key === 'Enter') {
+															event.currentTarget.blur();
+														}
+														if (event.key === 'Escape') {
+															setDocumentTitleDraft(currentDocumentTitle);
+															event.currentTarget.blur();
+														}
+													}}
+													className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[#181818] outline-none hover:border-[#E1DED4] hover:bg-white focus:border-[#CC785C] focus:bg-white"
+												/>
+											</div>
+									<textarea
+										value={markdown}
+										onChange={(event) => setMarkdown(event.target.value)}
+										spellCheck={false}
+										className="min-h-0 flex-1 resize-none border-0 bg-[#FDFCF9] p-4 font-mono text-sm leading-6 text-[#2A2926] outline-none"
+									/>
+								</aside>
+								<div
+									role="separator"
+									aria-label="调整 Markdown 编辑区大小"
+									aria-orientation={isWideLayout ? 'vertical' : 'horizontal'}
+									className="group relative bg-transparent"
+									style={{
+										cursor: isWideLayout ? 'col-resize' : 'row-resize',
+										touchAction: 'none'
+									}}
+									onPointerDown={startEditorResize}
+								/>
+								<main className="min-w-0">
+									<LovpenReactBridge
+										settings={settings}
+										articleHTML={articleHTML}
+										cssContent={cssContent}
+										plugins={[]}
+										onRefresh={() => new webAdapter.Notice('预览已刷新')}
+										onCopy={copyArticle}
+										onDistribute={() => new webAdapter.Notice('Web 模式暂未接入分发')}
+										onTemplateChange={(template) => updateSettings({
+											defaultTemplate: template,
+											useTemplate: Boolean(template)
+										})}
+										onThemeChange={(theme) => updateSettings({defaultStyle: theme})}
+										onHighlightChange={(highlight) => updateSettings({defaultHighlight: highlight})}
+										onThemeColorToggle={(enabled) => updateSettings({enableThemeColor: enabled})}
+										onThemeColorChange={(color) => updateSettings({themeColor: color})}
+										onRenderArticle={() => new webAdapter.Notice('文章已渲染')}
+										onSaveSettings={() => {
+											writeSettings(settingsRef.current);
+											new webAdapter.Notice('设置已保存');
+										}}
+										onUpdateCSSVariables={() => undefined}
+										onExpandedSectionsChange={(sections) => updateSettings({expandedAccordionSections: sections})}
+										onArticleInfoChange={(info) => {
+											setArticleInfo(info);
+											writeArticleInfo(info);
+										}}
+										onPersonalInfoChange={(info) => {
+											setPersonalInfo(info);
+											writePersonalInfo(info);
+											updateSettings({personalInfo: info});
+										}}
+										onSettingsChange={updateSettings}
+										showAppIdentity={false}
+									/>
+								</main>
+							</>
+						)}
+					</div>
+				</div>
+			);
+		};

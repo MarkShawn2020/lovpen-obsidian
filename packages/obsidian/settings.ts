@@ -1,4 +1,5 @@
 import {wxKeyInfo} from './weixin-api';
+import type {PreviewRenderPluginSetting} from '@lovpen/shared';
 
 
 import {logger} from "../shared/src/logger";
@@ -35,6 +36,12 @@ interface SettingsData {
 	linkStyle?: string;
 	/** 链接描述模式 */
 	linkDescriptionMode?: LinkDescriptionMode;
+	/** 是否将超链接转换为尾注 */
+	enableLinkFootnotes?: boolean;
+	/** 是否使用图片 alt 生成 caption */
+	enableImageCaption?: boolean;
+	/** 超链接转尾注时是否跳过站内锚点 */
+	linkFootnotesSkipInternalAnchors?: boolean;
 	/** 嵌入样式 */
 	embedStyle?: string;
 
@@ -59,6 +66,20 @@ interface SettingsData {
 	enableHeadingNumber?: boolean;
 	/** 是否启用标题分隔符自动换行 */
 	enableHeadingDelimiterBreak?: boolean;
+	/** 是否生成文章目录 */
+	enableToc?: boolean;
+	/** 预览渲染插件顺序 */
+	previewRenderPlugins?: PreviewRenderPluginSetting[];
+	/** 目录渲染形式 */
+	tocRenderMode?: 'text' | 'link';
+	/** 目录序号形式 */
+	tocMarkerStyle?: 'bullet' | 'number';
+	/** 目录起始标题级别 */
+	tocMinLevel?: number;
+	/** 目录结束标题级别 */
+	tocMaxLevel?: number;
+	/** 目录开头内容 */
+	tocTitle?: string;
 
 	// ===== 认证和外部服务 =====
 	/** 认证密钥 */
@@ -152,6 +173,9 @@ export class NMPSettings implements SettingsData {
 	defaultHighlight: string = '默认';
 	showStyleUI: boolean = true;
 	linkDescriptionMode: LinkDescriptionMode = LinkDescriptionMode.Raw;
+	enableLinkFootnotes: boolean = true;
+	enableImageCaption: boolean = true;
+	linkFootnotesSkipInternalAnchors: boolean = true;
 	embedStyle: string = 'quote';
 	lineNumber: boolean = true;
 	enableWeixinCodeFormat: boolean = false;
@@ -166,6 +190,13 @@ export class NMPSettings implements SettingsData {
 	distributionConfig: DistributionConfig | null = null;
 	enableHeadingNumber: boolean = true;
 	enableHeadingDelimiterBreak: boolean = true;
+	enableToc: boolean = false;
+	previewRenderPlugins?: PreviewRenderPluginSetting[];
+	tocRenderMode: 'text' | 'link' = 'link';
+	tocMarkerStyle: 'bullet' | 'number' = 'bullet';
+	tocMinLevel: number = 2;
+	tocMaxLevel: number = 4;
+	tocTitle: string = '目录';
 	expandedAccordionSections: string[] = [];
 	lastSelectedPlatform: string = "";
 	lastSelectedTemplate: string = "";
