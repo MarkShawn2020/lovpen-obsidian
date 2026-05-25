@@ -26,6 +26,17 @@ import {
 	uploadToQiniu
 } from '../services/qiniuUpload';
 import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, LogOut, Palette, Plus, Trash2, User} from 'lucide-react';
+import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle
+} from './ui/alert-dialog';
+import {defaultCloudStorageSettings} from '../types';
 import packageJson from '../../package.json';
 
 const MARKDOWN_STORAGE_KEY = 'lovpen-standalone-markdown';
@@ -56,6 +67,8 @@ const DOCUMENT_TEMPLATE_PREVIEW_WIDTH = 520;
 const DOCUMENT_TEMPLATE_PREVIEW_HEIGHT = 640;
 const DOCUMENT_TEMPLATE_PREVIEW_OFFSET = 18;
 const DOCUMENT_TEMPLATE_PREVIEW_MARGIN = 16;
+const FREE_ARTICLE_LIMIT = 3;
+const PAID_ARTICLE_CREDIT_COST = 1;
 
 interface StandaloneProject {
 	id: string;
@@ -509,6 +522,15 @@ const projectFromLovstudioRow = (row: LovstudioProjectRow): StandaloneProject | 
 	return project;
 };
 
+const getLovpenProjectCreateErrorMessage = (error: unknown): string => {
+	const message = error instanceof Error ? error.message : String(error || '');
+	if (message.includes('lovpen_auth_required')) return '请先登录 Lovstudio';
+	if (message.includes('lovpen_credits_required')) {
+		return `免费 ${FREE_ARTICLE_LIMIT} 篇文章额度已用完，新建文章需要 ${PAID_ARTICLE_CREDIT_COST} credit`;
+	}
+	return message || 'Lovstudio 新建文档失败';
+};
+
 const mergeProjectsByUpdatedAt = (
 	localProjects: StandaloneProject[],
 	remoteProjects: StandaloneProject[]
@@ -582,8 +604,12 @@ export const StandaloneApp: React.FC = () => {
 	const [, setLovstudioSyncError] = useState<string | null>(null);
 	const [workspaceView, setWorkspaceView] = useState<StandaloneWorkspaceView>('editor');
 	const [isCreatingBlankProject, setIsCreatingBlankProject] = useState(false);
+	const [isCreatingProjectWithQuota, setIsCreatingProjectWithQuota] = useState(false);
+	const [creditBalance, setCreditBalance] = useState<number | null>(null);
+	const [cloudProjectCount, setCloudProjectCount] = useState<number | null>(null);
 	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
+	const [cloudConfigPromptOpen, setCloudConfigPromptOpen] = useState(false);
 	const [documentTitleDraft, setDocumentTitleDraft] = useState(() =>
 		initialActiveProject.title || getProjectTitle(initialActiveProject.markdown)
 	);
@@ -597,6 +623,7 @@ export const StandaloneApp: React.FC = () => {
 	const isResizingRef = useRef(false);
 	const isProjectListResizingRef = useRef(false);
 	const blankProjectCreateLockRef = useRef(false);
+	const projectCreateLockRef = useRef(false);
 	const loadedLovstudioUserRef = useRef<string | null>(null);
 	const syncInFlightRef = useRef(false);
 	const syncTimerRef = useRef<number | null>(null);
@@ -605,11 +632,15 @@ export const StandaloneApp: React.FC = () => {
 		[activeProjectId, projects]
 	);
 	const {user, profile, isGuest, isLoading: authLoading, signOut} = useAuth();
+	const freeArticleCountBasis = user ? cloudProjectCount ?? projects.length : projects.length;
+	const remainingFreeArticles = Math.max(0, FREE_ARTICLE_LIMIT - freeArticleCountBasis);
 	const accountDisplayName = profile?.display_name || user?.user_metadata?.display_name || user?.email || articleInfo.author || personalInfo.name || '未登录';
-	const accountMeta = user ? 'Lovstudio 已登录' : isGuest ? '访客模式' : '登录 Lovstudio';
+	const accountMeta = user
+		? `${creditBalance === null ? 'Credits 加载中' : `${creditBalance} credits`} · 免费剩余 ${remainingFreeArticles}`
+		: `${isGuest ? '访客模式' : '未登录'} · 免费剩余 ${remainingFreeArticles}`;
 	const currentDocumentTitle = activeProject?.title || UNTITLED_DOCUMENT_TITLE;
 	const isBlankProjectActive = currentDocumentTitle === UNTITLED_DOCUMENT_TITLE && markdown === BLANK_DOCUMENT_MARKDOWN;
-	const isNewProjectDisabled = isCreatingBlankProject || isBlankProjectActive;
+	const isNewProjectDisabled = isCreatingBlankProject || isCreatingProjectWithQuota || isBlankProjectActive;
 	const isTemplateMarketView = workspaceView === 'template-market';
 	const isThemeMarketView = workspaceView === 'theme-market';
 	const isMarketView = isTemplateMarketView || isThemeMarketView;
@@ -972,35 +1003,124 @@ export const StandaloneApp: React.FC = () => {
 		setWorkspaceView('editor');
 	}, []);
 
-	const createProject = useCallback((projectInput?: {
+	const openAuthPage = useCallback(() => {
+		const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+		window.location.assign(`/auth?redirect=${encodeURIComponent(redirect)}`);
+	}, []);
+
+	const refreshCreditState = useCallback(async () => {
+		if (!user) {
+			setCreditBalance(null);
+			setCloudProjectCount(null);
+			return;
+		}
+
+		const [creditsResult, projectsResult] = await Promise.all([
+			supabase
+				.from('user_credits')
+				.select('balance')
+				.eq('user_id', user.id)
+				.maybeSingle(),
+			supabase
+				.from('lovpen_projects')
+				.select('id', {count: 'exact', head: true})
+				.eq('user_id', user.id)
+		]);
+
+		if (creditsResult.error) throw creditsResult.error;
+		if (projectsResult.error) throw projectsResult.error;
+
+		setCreditBalance(creditsResult.data?.balance ?? 0);
+		setCloudProjectCount(projectsResult.count ?? 0);
+	}, [user]);
+
+	const createLovstudioProject = useCallback(async (project: StandaloneProject): Promise<StandaloneProject> => {
+		if (!user) throw new Error('lovpen_auth_required');
+
+		const {data, error} = await supabase.rpc('create_lovpen_project_with_quota', {
+			_id: project.id,
+			_title: project.title,
+			_markdown: project.markdown,
+			_settings: toJsonRecord(project.settings),
+			_personal_info: toJsonRecord(project.personalInfo),
+			_article_info: toJsonRecord(project.articleInfo),
+			_created_at: project.createdAt,
+			_updated_at: project.updatedAt
+		});
+
+		if (error) throw error;
+
+		const savedProject = data ? projectFromLovstudioRow(data as LovstudioProjectRow) : null;
+		if (!savedProject) throw new Error('Lovstudio 新建文档失败');
+		return savedProject;
+	}, [user]);
+
+	const createProject = useCallback(async (projectInput?: {
 		title?: string;
 		markdown?: string;
 		settings?: Partial<ViteReactSettings>;
-	}) => {
-		const project = createStandaloneProject({
-			title: projectInput?.title,
-			markdown: projectInput?.markdown,
-			settings: {
-				...pickProjectSettings(settingsRef.current),
-				...(projectInput?.settings || {})
-			},
-			personalInfo,
-			articleInfo: defaultArticleInfo
-		});
-		setProjects((current) => [project, ...current]);
-		openProject(project);
-	}, [openProject, personalInfo]);
+	}): Promise<StandaloneProject | null> => {
+		if (projectCreateLockRef.current) return null;
 
-	const createBlankProject = useCallback(() => {
+		projectCreateLockRef.current = true;
+		setIsCreatingProjectWithQuota(true);
+
+		try {
+			const project = createStandaloneProject({
+				title: projectInput?.title,
+				markdown: projectInput?.markdown,
+				settings: {
+					...pickProjectSettings(settingsRef.current),
+					...(projectInput?.settings || {})
+				},
+				personalInfo,
+				articleInfo: defaultArticleInfo
+			});
+
+			if (!user && projectsRef.current.length >= FREE_ARTICLE_LIMIT) {
+				new webAdapter.Notice(`免费 ${FREE_ARTICLE_LIMIT} 篇文章额度已用完，请登录后使用 credits 新建文章`);
+				openAuthPage();
+				return null;
+			}
+
+			if (user) {
+				const savedProject = await createLovstudioProject(project);
+				setProjects((current) => [savedProject, ...current]);
+				openProject(savedProject);
+				setLovstudioSyncError(null);
+				await refreshCreditState();
+				return savedProject;
+			}
+
+			setProjects((current) => [project, ...current]);
+			openProject(project);
+			return project;
+		} catch (error) {
+			const message = getLovpenProjectCreateErrorMessage(error);
+			setLovstudioSyncError(message);
+			new webAdapter.Notice(message);
+			return null;
+		} finally {
+			projectCreateLockRef.current = false;
+			setIsCreatingProjectWithQuota(false);
+		}
+	}, [createLovstudioProject, openAuthPage, openProject, personalInfo, refreshCreditState, user]);
+
+	const createBlankProject = useCallback(async () => {
 		if (blankProjectCreateLockRef.current) return;
 		if (currentDocumentTitle === UNTITLED_DOCUMENT_TITLE && markdownRef.current === BLANK_DOCUMENT_MARKDOWN) return;
 
 		blankProjectCreateLockRef.current = true;
 		setIsCreatingBlankProject(true);
-		createProject({
-			title: UNTITLED_DOCUMENT_TITLE,
-			markdown: BLANK_DOCUMENT_MARKDOWN
-		});
+		try {
+			await createProject({
+				title: UNTITLED_DOCUMENT_TITLE,
+				markdown: BLANK_DOCUMENT_MARKDOWN
+			});
+		} finally {
+			blankProjectCreateLockRef.current = false;
+			setIsCreatingBlankProject(false);
+		}
 	}, [createProject, currentDocumentTitle]);
 
 	const commitDocumentTitle = useCallback((title: string) => {
@@ -1064,18 +1184,15 @@ export const StandaloneApp: React.FC = () => {
 		new webAdapter.Notice(`已克隆主题: ${clonedTheme.name}`);
 	}, []);
 
-	const createProjectFromDocumentTemplate = useCallback((template: StandaloneDocumentTemplate) => {
-		createProject({
+	const createProjectFromDocumentTemplate = useCallback(async (template: StandaloneDocumentTemplate) => {
+		const project = await createProject({
 			title: template.name,
 			markdown: template.markdown
 		});
-		new webAdapter.Notice(`已用模板创建文档: ${template.name}`);
+		if (project) {
+			new webAdapter.Notice(`已用模板创建文档: ${template.name}`);
+		}
 	}, [createProject]);
-
-	const openAuthPage = useCallback(() => {
-		const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-		window.location.assign(`/auth?redirect=${encodeURIComponent(redirect)}`);
-	}, []);
 
 	const deleteProject = useCallback((projectId: string) => {
 		if (projects.length <= 1) {
@@ -1125,20 +1242,33 @@ export const StandaloneApp: React.FC = () => {
 	const saveProjectsToLovstudio = useCallback(async (projectsToSave: StandaloneProject[]) => {
 		if (!user || projectsToSave.length === 0) return;
 
-		const {data, error} = await supabase
-			.from('lovpen_projects')
-			.upsert(projectsToSave.map((project) => projectToLovstudioRow(project, user.id)), {onConflict: 'id'})
-			.select();
+		const syncedProjects = projectsToSave.filter((project) => project.lovstudioSyncedAt);
+		const newProjects = projectsToSave.filter((project) => !project.lovstudioSyncedAt);
+		const savedRows: LovstudioProjectRow[] = [];
 
-		if (error) throw error;
+		if (syncedProjects.length) {
+			const {data, error} = await supabase
+				.from('lovpen_projects')
+				.upsert(syncedProjects.map((project) => projectToLovstudioRow(project, user.id)), {onConflict: 'id'})
+				.select();
 
-		const syncedAtById = new Map((data || []).map((row) => [row.id, row.updated_at]));
+			if (error) throw error;
+			savedRows.push(...((data || []) as LovstudioProjectRow[]));
+		}
+
+		for (const project of newProjects) {
+			const savedProject = await createLovstudioProject(project);
+			savedRows.push(projectToLovstudioRow(savedProject, user.id) as LovstudioProjectRow);
+		}
+
+		const syncedAtById = new Map(savedRows.map((row) => [row.id, row.updated_at]));
 		setProjects((current) => current.map((project) => {
 			const syncedAt = syncedAtById.get(project.id);
 			return syncedAt ? {...project, lovstudioSyncedAt: syncedAt} : project;
 		}));
 		setLovstudioSyncError(null);
-	}, [user]);
+		await refreshCreditState();
+	}, [createLovstudioProject, refreshCreditState, user]);
 
 	const loadProjectsFromLovstudio = useCallback(async (): Promise<StandaloneProject[]> => {
 		if (!user) return [];
@@ -1200,6 +1330,15 @@ export const StandaloneApp: React.FC = () => {
 
 		void syncProjectsWithLovstudio();
 	}, [authLoading, syncProjectsWithLovstudio, user]);
+
+	useEffect(() => {
+		if (authLoading) return;
+
+		void refreshCreditState().catch((error) => {
+			const message = error instanceof Error ? error.message : 'Lovstudio credits 读取失败';
+			setLovstudioSyncError(message);
+		});
+	}, [authLoading, refreshCreditState]);
 
 	useEffect(() => {
 		if (!user) return;
@@ -1304,6 +1443,78 @@ export const StandaloneApp: React.FC = () => {
 		saveUploadedImages([uploaded, ...getUploadedImages()]);
 		return {success: true, imageUrl: uploaded.url};
 	}, []);
+
+	const uploadImageFile = useCallback(async (file: File) => {
+		const cloudStorage = settingsRef.current.cloudStorage;
+		if (!cloudStorage || !isCloudConfigComplete(cloudStorage)) {
+			return {success: false as const, error: '请先在设置中启用七牛云存储'};
+		}
+		const uploaded = await uploadToQiniu(file, cloudStorage);
+		saveUploadedImages([uploaded, ...getUploadedImages()]);
+		return {success: true as const, imageUrl: uploaded.url};
+	}, []);
+
+	const handleEditorPaste = useCallback(async (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+		const items = Array.from(event.clipboardData?.items || []);
+		const imageItems = items.filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
+		if (imageItems.length === 0) return;
+
+		event.preventDefault();
+
+		const cloudStorage = settingsRef.current.cloudStorage;
+		if (!cloudStorage || !isCloudConfigComplete(cloudStorage)) {
+			setCloudConfigPromptOpen(true);
+			return;
+		}
+
+		const textarea = event.currentTarget;
+		const start = textarea.selectionStart;
+		const end = textarea.selectionEnd;
+		const current = markdownRef.current;
+
+		const stamp = Date.now();
+		const placeholders = imageItems.map((_, idx) => `![uploading-${stamp}-${idx}]()`);
+		const placeholderBlock = placeholders.join('\n');
+		const withPlaceholders = current.slice(0, start) + placeholderBlock + current.slice(end);
+		setMarkdown(withPlaceholders);
+
+		const cursorAfter = start + placeholderBlock.length;
+		requestAnimationFrame(() => {
+			textarea.selectionStart = textarea.selectionEnd = cursorAfter;
+		});
+
+		for (let idx = 0; idx < imageItems.length; idx++) {
+			const file = imageItems[idx].getAsFile();
+			if (!file) continue;
+			const ext = (file.type.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '') || 'png';
+			const named = file.name && file.name !== 'image.png'
+				? file
+				: new File([file], `paste-${stamp}-${idx}.${ext}`, {type: file.type});
+			const result = await uploadImageFile(named);
+			setMarkdown((prev) => {
+				if (!result.success) {
+					new webAdapter.Notice(result.error || '图片上传失败');
+					return prev.replace(placeholders[idx], '');
+				}
+				return prev.replace(placeholders[idx], `![](${result.imageUrl})`);
+			});
+		}
+	}, [uploadImageFile]);
+
+	const goConfigureCloudStorage = useCallback(() => {
+		const current = settingsRef.current.cloudStorage ?? defaultCloudStorageSettings;
+		if (!current.enabled) {
+			updateSettings({
+				cloudStorage: {
+					...current,
+					enabled: true,
+					provider: 'qiniu'
+				}
+			});
+		}
+		setCloudConfigPromptOpen(false);
+		window.dispatchEvent(new CustomEvent('lovpen-open-section', {detail: {section: 'cloud'}}));
+	}, [updateSettings]);
 
 	useEffect(() => {
 		window.lovpenReactAPI = {
@@ -1590,6 +1801,22 @@ export const StandaloneApp: React.FC = () => {
 	}, [settings]);
 
 	return (
+		<>
+		<AlertDialog open={cloudConfigPromptOpen} onOpenChange={setCloudConfigPromptOpen}>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>需要先配置图床</AlertDialogTitle>
+					<AlertDialogDescription>
+						粘贴图片需要将图片上传到你的图床后插入链接。当前未启用七牛云存储。
+						前往「云存储」配置 4 个字段（约 1 分钟）后，即可粘贴图片自动上传。
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<AlertDialogFooter>
+					<AlertDialogCancel>稍后</AlertDialogCancel>
+					<AlertDialogAction onClick={goConfigureCloudStorage}>去配置</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+		</AlertDialog>
 		<div className="h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4">
 			<div
 				ref={layoutRef}
@@ -1836,7 +2063,8 @@ export const StandaloneApp: React.FC = () => {
 																		<div className="relative z-20 mt-auto pt-4">
 																			<button
 																				type="button"
-																				className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-[#CC785C] bg-[#CC785C] px-2 text-xs text-white hover:bg-[#B9654C]"
+																				disabled={isCreatingProjectWithQuota}
+																				className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-[#CC785C] bg-[#CC785C] px-2 text-xs text-white hover:bg-[#B9654C] disabled:cursor-not-allowed disabled:border-[#D8D2C4] disabled:bg-[#E5E0D6] disabled:text-[#8A8175]"
 																				onClick={() => createProjectFromDocumentTemplate(template)}
 																			>
 																				<FilePlus2 size={13} strokeWidth={1.8} />
@@ -2049,6 +2277,7 @@ export const StandaloneApp: React.FC = () => {
 									<textarea
 										value={markdown}
 										onChange={(event) => setMarkdown(event.target.value)}
+										onPaste={handleEditorPaste}
 										spellCheck={false}
 										className="min-h-0 flex-1 resize-none border-0 bg-[#FDFCF9] p-4 font-mono text-sm leading-6 text-[#2A2926] outline-none"
 									/>
@@ -2105,5 +2334,6 @@ export const StandaloneApp: React.FC = () => {
 						)}
 					</div>
 				</div>
+				</>
 			);
 		};

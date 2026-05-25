@@ -168,27 +168,71 @@ const CloudStorageSettingsSection: React.FC<{
 							</div>
 						)}
 
+						{/* 新手指引 */}
+						<div className="rounded-lg border border-[#E1DCCC] bg-white/70 p-3 space-y-1.5">
+							<p className="text-xs font-medium text-[#181818]">还没有七牛云账号？</p>
+							<p className="text-[11px] leading-relaxed text-[#5F5C57]">
+								七牛云提供 10GB 免费对象存储 + 每月 10GB 免费下载流量，足够个人写作使用。整个流程约 5 分钟：
+							</p>
+							<ol className="text-[11px] leading-relaxed text-[#5F5C57] list-decimal pl-4 space-y-0.5">
+								<li>
+									<a href="https://portal.qiniu.com/signup" target="_blank" rel="noopener noreferrer"
+										className="text-[#D97757] hover:underline inline-flex items-center gap-0.5">
+										注册账号<ExternalLink className="h-3 w-3"/>
+									</a>
+									并完成实名认证（必须，否则不能创建空间）
+								</li>
+								<li>
+									<a href="https://portal.qiniu.com/kodo/bucket" target="_blank" rel="noopener noreferrer"
+										className="text-[#D97757] hover:underline inline-flex items-center gap-0.5">
+										新建存储空间<ExternalLink className="h-3 w-3"/>
+									</a>
+									（访问控制选「公开」，区域记下来）
+								</li>
+								<li>在该空间「域名管理」中绑定一个 CDN 加速域名（测试可用临时域名，30 天有效）</li>
+								<li>
+									<a href="https://portal.qiniu.com/developer/user/key" target="_blank" rel="noopener noreferrer"
+										className="text-[#D97757] hover:underline inline-flex items-center gap-0.5">
+										获取密钥对<ExternalLink className="h-3 w-3"/>
+									</a>
+									（AK / SK）填入下方
+								</li>
+							</ol>
+						</div>
+
 						{/* Access Key */}
 						<div>
-							<label className="block text-xs font-medium text-[#181818] mb-1.5">Access Key</label>
+							<div className="flex items-center justify-between mb-1.5">
+								<label className="block text-xs font-medium text-[#181818]">Access Key</label>
+								<a href="https://portal.qiniu.com/developer/user/key" target="_blank" rel="noopener noreferrer"
+									className="text-[10px] text-[#87867F] hover:text-[#D97757] inline-flex items-center gap-0.5">
+									从控制台获取<ExternalLink className="h-3 w-3"/>
+								</a>
+							</div>
 							<input
 								type="text"
 								value={cloudSettings.qiniu.accessKey}
 								onChange={(e) => updateQiniuField('accessKey', e.target.value)}
-								placeholder="七牛 Access Key"
+								placeholder="个人中心 → 密钥管理 → AK"
 								className="w-full px-3 py-2 bg-white border border-[#E8E6DC] rounded-lg text-sm text-[#181818] placeholder:text-[#87867F]/50 focus:outline-none focus:border-[#D97757] focus:ring-1 focus:ring-[#D97757]"
 							/>
 						</div>
 
 						{/* Secret Key */}
 						<div>
-							<label className="block text-xs font-medium text-[#181818] mb-1.5">Secret Key</label>
+							<div className="flex items-center justify-between mb-1.5">
+								<label className="block text-xs font-medium text-[#181818]">Secret Key</label>
+								<a href="https://portal.qiniu.com/developer/user/key" target="_blank" rel="noopener noreferrer"
+									className="text-[10px] text-[#87867F] hover:text-[#D97757] inline-flex items-center gap-0.5">
+									从控制台获取<ExternalLink className="h-3 w-3"/>
+								</a>
+							</div>
 							<div className="relative">
 								<input
 									type={showSecretKey ? 'text' : 'password'}
 									value={cloudSettings.qiniu.secretKey}
 									onChange={(e) => updateQiniuField('secretKey', e.target.value)}
-									placeholder="七牛 Secret Key"
+									placeholder="同上密钥管理页 → SK（点击查看）"
 									className="w-full px-3 py-2 pr-10 bg-white border border-[#E8E6DC] rounded-lg text-sm text-[#181818] placeholder:text-[#87867F]/50 focus:outline-none focus:border-[#D97757] focus:ring-1 focus:ring-[#D97757]"
 								/>
 								<button
@@ -199,32 +243,45 @@ const CloudStorageSettingsSection: React.FC<{
 									{showSecretKey ? <EyeOff className="h-4 w-4"/> : <Eye className="h-4 w-4"/>}
 								</button>
 							</div>
-							<p className="mt-1 text-[10px] text-[#87867F]">Secret Key 仅存储在本地</p>
+							<p className="mt-1 text-[10px] text-[#87867F]">Secret Key 仅存储在本地浏览器，不会上传到任何服务器</p>
 						</div>
 
 						{/* Bucket */}
 						<div>
-							<label className="block text-xs font-medium text-[#181818] mb-1.5">Bucket 名称</label>
+							<div className="flex items-center justify-between mb-1.5">
+								<label className="block text-xs font-medium text-[#181818]">Bucket 名称</label>
+								<a href="https://portal.qiniu.com/kodo/bucket" target="_blank" rel="noopener noreferrer"
+									className="text-[10px] text-[#87867F] hover:text-[#D97757] inline-flex items-center gap-0.5">
+									查看空间列表<ExternalLink className="h-3 w-3"/>
+								</a>
+							</div>
 							<input
 								type="text"
 								value={cloudSettings.qiniu.bucket}
 								onChange={(e) => updateQiniuField('bucket', e.target.value)}
-								placeholder="存储空间名称"
+								placeholder="对象存储 → 空间管理 → 空间名"
 								className="w-full px-3 py-2 bg-white border border-[#E8E6DC] rounded-lg text-sm text-[#181818] placeholder:text-[#87867F]/50 focus:outline-none focus:border-[#D97757] focus:ring-1 focus:ring-[#D97757]"
 							/>
+							<p className="mt-1 text-[10px] text-[#87867F]">访问控制需选「公开」，否则图片链接无法在公众号 / 知乎中显示</p>
 						</div>
 
 						{/* Domain */}
 						<div>
-							<label className="block text-xs font-medium text-[#181818] mb-1.5">CDN 域名</label>
+							<div className="flex items-center justify-between mb-1.5">
+								<label className="block text-xs font-medium text-[#181818]">CDN 域名</label>
+								<a href="https://portal.qiniu.com/kodo/bucket" target="_blank" rel="noopener noreferrer"
+									className="text-[10px] text-[#87867F] hover:text-[#D97757] inline-flex items-center gap-0.5">
+									去绑定域名<ExternalLink className="h-3 w-3"/>
+								</a>
+							</div>
 							<input
 								type="text"
 								value={cloudSettings.qiniu.domain}
 								onChange={(e) => updateQiniuField('domain', e.target.value)}
-								placeholder="https://cdn.example.com"
+								placeholder="例: https://cdn.example.com"
 								className="w-full px-3 py-2 bg-white border border-[#E8E6DC] rounded-lg text-sm text-[#181818] placeholder:text-[#87867F]/50 focus:outline-none focus:border-[#D97757] focus:ring-1 focus:ring-[#D97757]"
 							/>
-							<p className="mt-1 text-[10px] text-[#87867F]">七牛控制台 → 存储空间 → 域名管理</p>
+							<p className="mt-1 text-[10px] text-[#87867F]">进入对应 Bucket → 域名管理 → 复制「外链域名」，记得带 https://</p>
 						</div>
 
 						{/* Region */}
@@ -241,6 +298,7 @@ const CloudStorageSettingsSection: React.FC<{
 									</option>
 								))}
 							</select>
+							<p className="mt-1 text-[10px] text-[#87867F]">必须与你创建 Bucket 时选择的区域一致，否则上传会失败</p>
 						</div>
 
 						{/* 测试按钮 */}
