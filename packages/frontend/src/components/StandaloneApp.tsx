@@ -67,6 +67,7 @@ const DOCUMENT_TEMPLATE_PREVIEW_WIDTH = 520;
 const DOCUMENT_TEMPLATE_PREVIEW_HEIGHT = 640;
 const DOCUMENT_TEMPLATE_PREVIEW_OFFSET = 18;
 const DOCUMENT_TEMPLATE_PREVIEW_MARGIN = 16;
+const AUTO_SAVE_NOTICE_TIMEOUT = 1600;
 const FREE_ARTICLE_LIMIT = 3;
 const PAID_ARTICLE_CREDIT_COST = 1;
 
@@ -792,6 +793,21 @@ export const StandaloneApp: React.FC = () => {
 	useEffect(() => {
 		localStorage.setItem(PROJECT_LIST_HEIGHT_STORAGE_KEY, String(projectListHeight));
 	}, [projectListHeight]);
+
+	useEffect(() => {
+		const handleSaveShortcut = (event: KeyboardEvent) => {
+			if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== 's') return;
+
+			event.preventDefault();
+			event.stopPropagation();
+			if (event.repeat) return;
+
+			new webAdapter.Notice('文章已自动保存', AUTO_SAVE_NOTICE_TIMEOUT);
+		};
+
+		window.addEventListener('keydown', handleSaveShortcut, true);
+		return () => window.removeEventListener('keydown', handleSaveShortcut, true);
+	}, []);
 
 	useEffect(() => {
 		if (!themeTemplatePreview) return;
