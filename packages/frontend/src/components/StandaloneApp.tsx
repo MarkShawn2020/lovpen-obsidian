@@ -25,7 +25,7 @@ import {
 	saveUploadedImages,
 	uploadToQiniu
 } from '../services/qiniuUpload';
-import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, LogOut, Palette, Plus, Trash2, User} from 'lucide-react';
+import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, FolderOpen, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -608,6 +608,7 @@ export const StandaloneApp: React.FC = () => {
 	const [isCreatingProjectWithQuota, setIsCreatingProjectWithQuota] = useState(false);
 	const [creditBalance, setCreditBalance] = useState<number | null>(null);
 	const [cloudProjectCount, setCloudProjectCount] = useState<number | null>(null);
+	const [isDraggingDocument, setIsDraggingDocument] = useState(false);
 	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [cloudConfigPromptOpen, setCloudConfigPromptOpen] = useState(false);
@@ -621,10 +622,12 @@ export const StandaloneApp: React.FC = () => {
 	const layoutRef = useRef<HTMLDivElement>(null);
 	const themePreviewPanelRef = useRef<HTMLDivElement>(null);
 	const themePreviewFrameRef = useRef<HTMLIFrameElement>(null);
+	const openDocumentInputRef = useRef<HTMLInputElement>(null);
 	const isResizingRef = useRef(false);
 	const isProjectListResizingRef = useRef(false);
 	const blankProjectCreateLockRef = useRef(false);
 	const projectCreateLockRef = useRef(false);
+	const documentDragDepthRef = useRef(0);
 	const loadedLovstudioUserRef = useRef<string | null>(null);
 	const syncInFlightRef = useRef(false);
 	const syncTimerRef = useRef<number | null>(null);
@@ -1138,6 +1141,57 @@ export const StandaloneApp: React.FC = () => {
 			setIsCreatingBlankProject(false);
 		}
 	}, [createProject, currentDocumentTitle]);
+
+	const openDocumentFile = useCallback(async (file: File) => {
+		if (!/\.(md|markdown)$/i.test(file.name)) {
+			new webAdapter.Notice('请选择 Markdown 文档（.md 或 .markdown）');
+			return;
+		}
+
+		try {
+			const fileMarkdown = await file.text();
+			const fileTitle = file.name.replace(/\.(md|markdown)$/i, '');
+			const project = await createProject({
+				title: fileTitle,
+				markdown: fileMarkdown
+			});
+			if (project) {
+				new webAdapter.Notice(`已打开文档: ${file.name}`);
+			}
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '打开文档失败');
+		}
+	}, [createProject]);
+
+	const handleDocumentDragEnter = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+		if (!event.dataTransfer.types.includes('Files')) return;
+		event.preventDefault();
+		documentDragDepthRef.current += 1;
+		setIsDraggingDocument(true);
+	}, []);
+
+	const handleDocumentDragOver = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+		if (!event.dataTransfer.types.includes('Files')) return;
+		event.preventDefault();
+		event.dataTransfer.dropEffect = 'copy';
+	}, []);
+
+	const handleDocumentDragLeave = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+		event.preventDefault();
+		documentDragDepthRef.current = Math.max(0, documentDragDepthRef.current - 1);
+		if (documentDragDepthRef.current === 0) {
+			setIsDraggingDocument(false);
+		}
+	}, []);
+
+	const handleDocumentDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
+		if (event.dataTransfer.files.length === 0) return;
+		event.preventDefault();
+		documentDragDepthRef.current = 0;
+		setIsDraggingDocument(false);
+		const [file] = Array.from(event.dataTransfer.files);
+		if (file) void openDocumentFile(file);
+	}, [openDocumentFile]);
 
 	const commitDocumentTitle = useCallback((title: string) => {
 		const nextTitle = normalizeDocumentTitle(title);
@@ -1833,11 +1887,39 @@ export const StandaloneApp: React.FC = () => {
 				</AlertDialogFooter>
 			</AlertDialogContent>
 		</AlertDialog>
-		<div className="h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4">
 			<div
-				ref={layoutRef}
-				className="grid h-full overflow-hidden rounded-lg border border-[#D8D2C4] bg-[#FDFCF9] shadow-[0_18px_48px_rgba(47,43,37,0.12)]"
-				style={{
+				className="relative h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4"
+				onDragEnter={handleDocumentDragEnter}
+				onDragOver={handleDocumentDragOver}
+				onDragLeave={handleDocumentDragLeave}
+				onDrop={handleDocumentDrop}
+			>
+				<input
+					ref={openDocumentInputRef}
+					type="file"
+					accept=".md,.markdown,text/markdown"
+					className="hidden"
+					onChange={(event) => {
+						const [file] = Array.from(event.currentTarget.files || []);
+						if (file) void openDocumentFile(file);
+						event.currentTarget.value = '';
+					}}
+				/>
+				{isDraggingDocument ? (
+					<div className="pointer-events-none absolute inset-2 z-[100] grid place-items-center rounded-lg border-2 border-dashed border-[#CC785C] bg-[#FDFCF9]/95 sm:inset-3 lg:inset-4">
+						<div className="flex max-w-sm flex-col items-center px-6 text-center">
+							<div className="grid h-12 w-12 place-items-center rounded-full bg-[#F1E3DC] text-[#B9654C]">
+								<Upload size={22} strokeWidth={1.8} />
+							</div>
+							<div className="mt-3 text-base font-semibold text-[#26231F]">拖放以打开文档</div>
+							<div className="mt-1 text-sm text-[#7A7469]">支持 .md 和 .markdown 文件</div>
+						</div>
+					</div>
+				) : null}
+				<div
+					ref={layoutRef}
+					className="grid h-full overflow-hidden rounded-lg border border-[#D8D2C4] bg-[#FDFCF9] shadow-[0_18px_48px_rgba(47,43,37,0.12)]"
+					style={{
 					width: `min(100%, ${WORKSPACE_MAX_WIDTH_CSS_PX}px)`,
 					marginInline: 'auto',
 					...(isWideLayout
@@ -1859,8 +1941,8 @@ export const StandaloneApp: React.FC = () => {
 							gridTemplateColumns: 'minmax(0, 1fr)',
 							gridTemplateRows: `${projectListHeight}px ${RESIZER_SIZE}px ${editorHeight}px ${RESIZER_SIZE}px minmax(0, 1fr)`
 						})
-				}}
-			>
+					}}
+				>
 					<aside className="flex min-w-0 flex-col border-b border-[#D8D2C4] bg-[#F5F3EC] lg:border-b-0 lg:border-r">
 							<div className="border-b border-[#E1DED4] px-3 py-3">
 								<div className="flex items-center gap-2">
@@ -1879,6 +1961,14 @@ export const StandaloneApp: React.FC = () => {
 									>
 										<Plus size={15} strokeWidth={1.8} />
 										<span>新建文档</span>
+									</button>
+									<button
+										type="button"
+										className="flex h-9 w-full items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-left text-sm font-medium text-[#4F4B45] transition-colors hover:bg-[#F2F0EA]"
+										onClick={() => openDocumentInputRef.current?.click()}
+									>
+										<FolderOpen size={15} strokeWidth={1.8} />
+										<span>打开文档</span>
 									</button>
 									<button
 										type="button"
