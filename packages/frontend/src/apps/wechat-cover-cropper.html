@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>公众号封面裁切器</title>
+<style>
+:root{color-scheme:light;--bg:#f3f0ea;--card:#fffdf9;--ink:#25231f;--muted:#716d65;--line:#ded8cf;--soft:#eee9e1;--brand:#d75c35;--brand2:#b74827;--good:#287553;--bad:#b83e36;--shadow:0 14px 40px #493a2814}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;padding:24px;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+button,input{font:inherit}
+button,.pick{min-height:39px;padding:0 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-weight:650;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:.16s}
+button:hover,.pick:hover{border-color:#aaa198;background:var(--soft)}
+button:active,.pick:active{transform:translateY(1px)}
+button:disabled{opacity:.42;cursor:not-allowed;transform:none}
+button:focus-visible,input:focus-visible,.pick:focus-within,canvas:focus-visible,a:focus-visible{outline:3px solid #2678d94d;outline-offset:2px}
+.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.primary:hover{background:var(--brand2);border-color:var(--brand2)}
+.app{max-width:1180px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:19px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:13px;background:var(--ink);position:relative}
+.logo:before{content:"";position:absolute;inset:12px 8px;border:2px solid var(--bg);border-radius:4px}
+.logo:after{content:"";position:absolute;width:8px;height:8px;right:6px;bottom:6px;border-radius:50%;background:var(--brand)}
+h1{font-size:21px;margin:0 0 4px;letter-spacing:-.02em}
+header p{font-size:12px;color:var(--muted);margin:0}
+.save-state{font-size:12px;color:var(--muted);white-space:nowrap}
+.save-state.bad{color:var(--bad)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px}
+.work,.settings{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.work{padding:13px;align-self:start}
+.worktop,.row,.rangehead,.workfoot{display:flex;align-items:center;justify-content:space-between;gap:11px}
+.worktop{margin-bottom:10px;font-size:12px;color:var(--muted)}
+.badges{display:flex;gap:6px}
+.badge{padding:5px 8px;border-radius:99px;background:var(--soft);font-size:11px;font-weight:700;white-space:nowrap}
+.stage{position:relative;aspect-ratio:2.35/1;overflow:hidden;border-radius:12px;background:#292825;border:1px solid #0003}
+canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+canvas.drag{cursor:grabbing}
+.empty{position:absolute;inset:0;padding:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#fff;background:radial-gradient(circle at 50% 10%,#53504a,#252421 72%)}
+.empty[hidden]{display:none}
+.empty-mark{width:50px;height:39px;margin-bottom:13px;border:2px solid #ffffffb3;border-radius:8px;position:relative}
+.empty-mark:after{content:"";position:absolute;left:7px;right:7px;bottom:7px;height:15px;background:linear-gradient(135deg,transparent 28%,var(--brand) 29% 56%,transparent 57%),linear-gradient(45deg,transparent 38%,#ffffffa8 39% 70%,transparent 71%)}
+.empty strong{font-size:15px;margin-bottom:5px}
+.empty span{font-size:12px;color:#ffffffa6;margin-bottom:14px}
+.empty .pick{background:#fff;color:#26231f;border-color:#fff}
+.file{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.stage.over{outline:3px solid var(--brand);outline-offset:3px}
+.workfoot{margin-top:10px;color:var(--muted);font-size:12px}
+.meta{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.settings{padding:5px 18px 17px}
+.section{padding:15px 0;border-bottom:1px solid var(--line)}
+.section:last-of-type{border:0}
+.section h2{font-size:13px;margin:0}
+.sub{font-size:11px;color:var(--muted)}
+.section-title{margin-bottom:12px}
+.source-actions{display:grid;grid-template-columns:1fr auto auto;gap:7px}
+.source-actions .pick{width:100%}
+.small{min-height:32px;padding:0 10px;font-size:12px}
+.link{border-color:transparent;background:transparent;color:var(--muted)}
+.rangehead{margin-bottom:8px;color:var(--muted);font-size:12px}
+.value{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{appearance:none;width:100%;height:5px;margin:7px 0;border-radius:99px;background:var(--soft);accent-color:var(--brand)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:17px;height:17px;border-radius:50%;background:var(--brand);border:3px solid var(--card);box-shadow:0 0 0 1px var(--brand)}
+input[type=range]:disabled{opacity:.35}
+.toggle{width:42px;min-width:42px;min-height:24px;height:24px;padding:2px;border:0;border-radius:99px;background:#c8c2b9;justify-content:flex-start}
+.toggle:before{content:"";width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0004;transition:transform .18s}
+.toggle[aria-checked=true]{background:var(--brand)}
+.toggle[aria-checked=true]:before{transform:translateX(18px)}
+.logo-line{display:flex;align-items:center;gap:7px;margin-top:12px}
+.logo-name{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:15px}
+.status{min-height:19px;margin:11px 2px 0;text-align:center;font-size:12px;color:var(--muted)}
+.status.good{color:var(--good)}.status.bad{color:var(--bad)}
+.spin{width:14px;height:14px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+dialog{width:min(620px,calc(100% - 24px));padding:0;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink);box-shadow:0 25px 90px #0006}
+dialog::backdrop{background:#171512a8;backdrop-filter:blur(3px)}
+.dialog-head{padding:16px 18px;border-bottom:1px solid var(--line)}
+.dialog-head h2{margin:0 0 4px;font-size:16px}.dialog-head p{margin:0;color:var(--muted);font-size:12px}
+.save-preview{display:block;width:100%;background:#222}
+.dialog-actions{display:flex;justify-content:flex-end;gap:8px;padding:14px 18px}
+.dialog-actions a{text-decoration:none}
+@media(max-width:850px){body{padding:16px}.layout{grid-template-columns:1fr}.settings{box-shadow:none}}
+@media(max-width:520px){body{padding:11px}header{margin:4px 2px 14px}.logo{width:38px;height:38px}h1{font-size:18px}.save-state,.keys{display:none}.work{padding:8px}.worktop{align-items:flex-start}.settings{padding:4px 14px 14px}.actions{grid-template-columns:1fr}.empty-mark{display:none}.source-actions{grid-template-columns:1fr auto}.source-actions .clear{grid-column:1/-1}.dialog-actions{flex-wrap:wrap}.dialog-actions>*{flex:1}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#171715;--card:#22211f;--ink:#f2eee7;--muted:#aaa39a;--line:#3c3935;--soft:#302e2a;--shadow:0 15px 45px #0004}.logo{background:#eee9e1}.logo:before{border-color:#25231f}}
+@media(prefers-reduced-motion:reduce){*,*:before{animation-duration:.01ms!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main class="app">
+<header>
+  <div class="brand"><div class="logo" aria-hidden="true"></div><div><h1>公众号封面裁切器</h1><p>裁切、叠加并保存标准横版封面</p></div></div>
+  <span class="save-state" id="saveState">正在恢复上次编辑…</span>
+</header>
+
+<div class="layout">
+<section class="work" aria-label="封面预览">
+  <div class="worktop"><span>拖动调整构图，滚轮缩放</span><div class="badges"><span class="badge">2.35 : 1</span><span class="badge">1645 × 700</span></div></div>
+  <div class="stage" id="stage">
+    <canvas id="canvas" width="1645" height="700" tabindex="0" aria-label="封面预览，可拖动或使用方向键调整图片"></canvas>
+    <div class="empty" id="empty">
+      <div class="empty-mark" aria-hidden="true"></div>
+      <strong>选择一张主图</strong><span>支持 PNG、JPG、WebP，最大 30 MB</span>
+      <label class="pick">选择图片<input class="file" id="sourceInput" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    </div>
+  </div>
+  <div class="workfoot"><span class="meta" id="sourceMeta">尚未选择图片</span><span class="keys">方向键微调 · Shift 加速</span></div>
+</section>
+
+<aside class="settings" aria-label="封面设置">
+  <section class="section">
+    <div class="row section-title"><h2>主图</h2><span class="sub">自动居中填满</span></div>
+    <div class="source-actions">
+      <label class="pick">选择或替换<input class="file" id="replaceInput" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <button class="small" id="resetBtn" disabled>重置</button>
+      <button class="small link clear" id="clearBtn" disabled>清空</button>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="rangehead"><span>图片缩放</span><span class="value" id="zoomValue">100%</span></div>
+    <input id="zoom" type="range" min="100" max="300" value="100" aria-label="图片缩放" disabled>
+  </section>
+
+  <section class="section">
+    <div class="row">
+      <div><h2>Logo 覆盖</h2><span class="sub">居中叠加品牌标识</span></div>
+      <button class="toggle" id="logoToggle" role="switch" aria-checked="false" aria-label="启用 Logo" disabled></button>
+    </div>
+    <div class="logo-line">
+      <label class="pick small">选择 Logo<input class="file" id="logoInput" type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <span class="logo-name" id="logoName">建议透明 PNG</span>
+      <button class="small link" id="removeLogo" hidden>移除</button>
+    </div>
+    <div id="logoSizeWrap" hidden>
+      <div class="rangehead" style="margin-top:13px"><span>Logo 大小</span><span class="value" id="logoSizeValue">24%</span></div>
+      <input id="logoSize" type="range" min="10" max="50" value="24" aria-label="Logo 大小">
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="row">
+      <div><h2>底部调暗</h2><span class="sub">增强底部文字区域对比度</span></div>
+      <button class="toggle" id="dimToggle" role="switch" aria-checked="true" aria-label="启用底部调暗"></button>
+    </div>
+    <div class="rangehead" style="margin-top:13px"><span>调暗强度</span><span class="value" id="dimValue">45%</span></div>
+    <input id="dimStrength" type="range" min="10" max="80" value="45" aria-label="调暗强度">
+  </section>
+
+  <div class="actions">
+    <button id="copyBtn" disabled>复制图片</button>
+    <button class="primary" id="downloadBtn" disabled>另存为 PNG</button>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite">选择图片后即可导出</div>
+</aside>
+</div>
+</main>
+
+<dialog id="saveDialog">
+  <div class="dialog-head"><h2>封面已经生成</h2><p>若下载没有自动开始，可再次下载，或打开原图后长按、右键保存。</p></div>
+  <img class="save-preview" id="savePreview" alt="待保存的公众号封面">
+  <div class="dialog-actions">
+    <button id="closeDialog">返回编辑</button>
+    <a class="pick" id="openOriginal" target="_blank" rel="noopener">打开原图</a>
+    <a class="pick primary" id="downloadAgain" download="公众号封面.png">再次下载</a>
+  </div>
+</dialog>
+
+<script>
+(()=>{
+"use strict";
+const $=s=>document.querySelector(s),canvas=$("#canvas"),ctx=canvas.getContext("2d"),stage=$("#stage"),W=1645,H=700;
+const KEY="wechat-cover-project-v3";
+const state={source:null,logo:null,zoom:1,panX:0,panY:0,logoEnabled:false,logoSize:.24,dimEnabled:true,dimStrength:.45,busy:false};
+let saveTimer,previewUrl;
+
+function openDb(){
+  return new Promise((resolve,reject)=>{
+    if(!window.indexedDB)return reject(new Error("unavailable"));
+    const q=indexedDB.open("wechat-cover-editor",1);
+    q.onupgradeneeded=()=>q.result.createObjectStore("projects");
+    q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+  });
+}
+const projectRepository={
+  memory:null,
+  readLocal(){
+    try{return JSON.parse(localStorage.getItem(KEY)||"null")}catch{return null}
+  },
+  saveSync(value){
+    this.memory=value;
+    try{localStorage.setItem(KEY,JSON.stringify(value));return true}catch{return false}
+  },
+  async load(){
+    const local=this.readLocal();
+    if(local)return local;
+    try{
+      const db=await openDb(),value=await new Promise((resolve,reject)=>{
+        const q=db.transaction("projects","readonly").objectStore("projects").get("current");
+        q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error);
+      });db.close();return value||this.memory;
+    }catch{return this.memory}
+  },
+  async save(value){
+    const localOk=this.saveSync(value);
+    let dbOk=false;
+    try{
+      const db=await openDb();await new Promise((resolve,reject)=>{
+        const tx=db.transaction("projects","readwrite");tx.objectStore("projects").put(value,"current");
+        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+      });db.close();dbOk=true;
+    }catch{}
+    return localOk||dbOk;
+  },
+  async clear(){
+    this.memory=null;
+    try{localStorage.removeItem(KEY)}catch{}
+    try{
+      const db=await openDb();await new Promise((resolve,reject)=>{
+        const tx=db.transaction("projects","readwrite");tx.objectStore("projects").delete("current");
+        tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+      });db.close();
+    }catch{}
+  }
+};
+
+const imageService={
+  async fromData(dataUrl,name,kind,compress=false){
+    const img=await new Promise((resolve,reject)=>{
+      const i=new Image();i.onload=()=>resolve(i);i.onerror=()=>reject(new Error("图片无法读取"));i.src=dataUrl;
+    });
+    const item={img,dataUrl,name:name||"图片",width:img.naturalWidth,height:img.naturalHeight,storedDataUrl:dataUrl};
+    if(compress)item.storedDataUrl=this.compact(item,kind);
+    return item;
+  },
+  compact(item,kind){
+    const max=kind==="logo"?720:2200;
+    const scale=Math.min(1,max/Math.max(item.width,item.height));
+    const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(item.width*scale));c.height=Math.max(1,Math.round(item.height*scale));
+    const x=c.getContext("2d");
+    if(kind!=="logo"){x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height)}
+    x.drawImage(item.img,0,0,c.width,c.height);
+    return c.toDataURL(kind==="logo"?"image/png":"image/jpeg",kind==="logo"?1:.8);
+  },
+  async decode(file,kind){
+    if(!file||!/^image\/(png|jpeg|webp)$/.test(file.type))throw new Error("请选择 PNG、JPG 或 WebP 图片");
+    if(file.size>30*1024*1024)throw new Error("图片不能超过 30 MB");
+    const dataUrl=await new Promise((resolve,reject)=>{
+      const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(new Error("图片读取失败"));r.readAsDataURL(file);
+    });
+    return this.fromData(dataUrl,file.name,kind,true);
+  },
+  async blob(){
+    return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error("图片生成失败")),"image/png",1));
+  },
+  async copy(){
+    if(!navigator.clipboard?.write||typeof ClipboardItem==="undefined")throw new Error("当前环境未允许复制，请使用另存为");
+    const blob=await this.blob();
+    await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]);
+  },
+  async save(){
+    const filename=`公众号封面-${new Date().toISOString().slice(0,10)}.png`;
+    if(typeof window.showSaveFilePicker==="function"){
+      try{
+        const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:"PNG 图片",accept:{"image/png":[".png"]}}]});
+        const blob=await this.blob(),writer=await handle.createWritable();
+        await writer.write(blob);await writer.close();return {saved:true};
+      }catch(e){if(e?.name==="AbortError")return {cancelled:true}}
+    }
+    return {fallback:true,blob:await this.blob(),filename};
+  }
+};
+
+function snapshot(){
+  return {
+    source:state.source?{dataUrl:state.source.storedDataUrl,name:state.source.name}:null,
+    logo:state.logo?{dataUrl:state.logo.storedDataUrl,name:state.logo.name}:null,
+    zoom:state.zoom,panX:state.panX,panY:state.panY,logoEnabled:state.logoEnabled,
+    logoSize:state.logoSize,dimEnabled:state.dimEnabled,dimStrength:state.dimStrength
+  };
+}
+async function persist(){
+  clearTimeout(saveTimer);
+  const ok=await projectRepository.save(snapshot());
+  $("#saveState").textContent=ok?"编辑内容已自动保存":"当前页面禁止持久保存";
+  $("#saveState").classList.toggle("bad",!ok);
+  return ok;
+}
+function persistNow(){
+  clearTimeout(saveTimer);
+  const ok=projectRepository.saveSync(snapshot());
+  if(ok){$("#saveState").textContent="编辑内容已自动保存";$("#saveState").classList.remove("bad")}
+  return ok;
+}
+function queueSave(){clearTimeout(saveTimer);saveTimer=setTimeout(persist,140)}
+function message(text,type=""){
+  const el=$("#status");el.textContent=text;el.className="status"+(type?" "+type:"");
+}
+function clampPan(){
+  if(!state.source)return;
+  const im=state.source.img,s=Math.max(W/im.naturalWidth,H/im.naturalHeight)*state.zoom;
+  const x=Math.max(0,(im.naturalWidth*s-W)/2),y=Math.max(0,(im.naturalHeight*s-H)/2);
+  state.panX=Math.max(-x,Math.min(x,state.panX));state.panY=Math.max(-y,Math.min(y,state.panY));
+}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  if(!state.source)return;
+  clampPan();
+  const im=state.source.img,s=Math.max(W/im.naturalWidth,H/im.naturalHeight)*state.zoom;
+  const w=im.naturalWidth*s,h=im.naturalHeight*s;
+  ctx.drawImage(im,(W-w)/2+state.panX,(H-h)/2+state.panY,w,h);
+  if(state.dimEnabled){
+    const g=ctx.createLinearGradient(0,H*.38,0,H);
+    g.addColorStop(0,"#0000");g.addColorStop(1,`rgba(0,0,0,${state.dimStrength})`);
+    ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  }
+  if(state.logo&&state.logoEnabled){
+    const im2=state.logo.img,s2=Math.min(W*state.logoSize/im2.naturalWidth,H*.45/im2.naturalHeight);
+    const w2=im2.naturalWidth*s2,h2=im2.naturalHeight*s2;
+    ctx.drawImage(im2,(W-w2)/2,(H-h2)/2,w2,h2);
+  }
+}
+function refresh(){
+  const ready=!!state.source;
+  $("#empty").hidden=ready;$("#zoom").disabled=!ready;$("#resetBtn").disabled=!ready;
+  $("#clearBtn").disabled=!ready&&!state.logo;$("#copyBtn").disabled=!ready||state.busy;
+  $("#downloadBtn").disabled=!ready||state.busy;$("#logoToggle").disabled=!state.logo;
+  $("#logoToggle").setAttribute("aria-checked",String(!!state.logo&&state.logoEnabled));
+  $("#dimToggle").setAttribute("aria-checked",String(state.dimEnabled));
+  $("#dimStrength").disabled=!state.dimEnabled;$("#logoSizeWrap").hidden=!state.logo;
+  $("#removeLogo").hidden=!state.logo;$("#zoom").value=state.zoom*100;
+  $("#zoomValue").textContent=Math.round(state.zoom*100)+"%";
+  $("#logoSize").value=state.logoSize*100;$("#logoSizeValue").textContent=Math.round(state.logoSize*100)+"%";
+  $("#dimStrength").value=state.dimStrength*100;$("#dimValue").textContent=Math.round(state.dimStrength*100)+"%";
+  draw();
+}
+async function loadSource(file){
+  try{
+    message("正在读取图片…");state.source=await imageService.decode(file,"source");
+    state.zoom=1;state.panX=state.panY=0;
+    $("#sourceMeta").textContent=`${state.source.name} · ${state.source.width} × ${state.source.height}`;
+    refresh();persistNow();await persist();
+    message(state.source.width<W||state.source.height<H?"图片尺寸偏小，导出后可能不够清晰":"主图已就位，可拖动调整构图","good");
+  }catch(e){message(e.message||"无法打开图片","bad")}
+}
+async function loadLogo(file){
+  try{
+    message("正在读取 Logo…");state.logo=await imageService.decode(file,"logo");state.logoEnabled=true;
+    $("#logoName").textContent=state.logo.name;refresh();persistNow();await persist();message("Logo 已添加","good");
+  }catch(e){message(e.message||"无法打开 Logo","bad")}
+}
+function bindFile(el,fn){el.addEventListener("change",e=>{const f=e.target.files?.[0];if(f)fn(f);e.target.value=""})}
+bindFile($("#sourceInput"),loadSource);bindFile($("#replaceInput"),loadSource);bindFile($("#logoInput"),loadLogo);
+
+$("#zoom").oninput=e=>{state.zoom=+e.target.value/100;refresh();queueSave()};
+$("#logoSize").oninput=e=>{state.logoSize=+e.target.value/100;refresh();queueSave()};
+$("#dimStrength").oninput=e=>{state.dimStrength=+e.target.value/100;refresh();queueSave()};
+$("#resetBtn").onclick=()=>{state.zoom=1;state.panX=state.panY=0;refresh();persistNow();message("构图已重置")};
+$("#logoToggle").onclick=()=>{if(state.logo){state.logoEnabled=!state.logoEnabled;refresh();persistNow()}};
+$("#dimToggle").onclick=()=>{state.dimEnabled=!state.dimEnabled;refresh();persistNow()};
+$("#removeLogo").onclick=()=>{state.logo=null;state.logoEnabled=false;$("#logoName").textContent="建议透明 PNG";refresh();persist();message("Logo 已移除")};
+$("#clearBtn").onclick=async()=>{
+  if(!confirm("清空图片、Logo 和已保存的编辑状态？"))return;
+  await projectRepository.clear();state.source=state.logo=null;state.zoom=1;state.panX=state.panY=0;state.logoEnabled=false;
+  $("#sourceMeta").textContent="尚未选择图片";$("#logoName").textContent="建议透明 PNG";
+  refresh();$("#saveState").textContent="编辑内容已清空";message("已清空，可以开始新封面");
+};
+
+let drag;
+canvas.onpointerdown=e=>{if(!state.source)return;drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);canvas.classList.add("drag")};
+canvas.onpointermove=e=>{
+  if(!drag)return;const r=canvas.getBoundingClientRect();
+  state.panX+=(e.clientX-drag.x)*W/r.width;state.panY+=(e.clientY-drag.y)*H/r.height;
+  drag={x:e.clientX,y:e.clientY};draw();
+};
+function endDrag(){if(drag){drag=null;canvas.classList.remove("drag");persistNow();queueSave()}}
+canvas.onpointerup=endDrag;canvas.onpointercancel=endDrag;
+canvas.addEventListener("wheel",e=>{
+  if(!state.source)return;e.preventDefault();state.zoom=Math.max(1,Math.min(3,state.zoom*(e.deltaY>0?.95:1.05)));refresh();queueSave();
+},{passive:false});
+canvas.onkeydown=e=>{
+  if(!state.source)return;const n=e.shiftKey?30:8;
+  if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)){
+    e.preventDefault();if(e.key==="ArrowLeft")state.panX-=n;if(e.key==="ArrowRight")state.panX+=n;
+    if(e.key==="ArrowUp")state.panY-=n;if(e.key==="ArrowDown")state.panY+=n;draw();queueSave();
+  }
+};
+["dragenter","dragover"].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.add("over")}));
+["dragleave","drop"].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.remove("over")}));
+stage.addEventListener("drop",e=>{const f=e.dataTransfer?.files?.[0];if(f)loadSource(f)});
+
+function showSaveFallback(blob,filename){
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  previewUrl=URL.createObjectURL(blob);$("#savePreview").src=previewUrl;
+  $("#downloadAgain").href=previewUrl;$("#downloadAgain").download=filename;
+  $("#openOriginal").href=previewUrl;$("#saveDialog").showModal();
+}
+$("#closeDialog").onclick=()=>$("#saveDialog").close();
+
+async function runExport(type){
+  if(!state.source||state.busy)return;
+  state.busy=true;refresh();const btn=type==="copy"?$("#copyBtn"):$("#downloadBtn"),old=btn.textContent;
+  btn.innerHTML='<span class="spin"></span>处理中';
+  try{
+    if(type==="copy"){await imageService.copy();message("封面已复制，可直接粘贴","good")}
+    else{
+      const result=await imageService.save();
+      if(result.cancelled)message("已取消保存");
+      else if(result.fallback){showSaveFallback(result.blob,result.filename);message("封面已生成，请选择保存方式","good")}
+      else message("封面已保存","good");
+    }
+  }catch(e){
+    message(e?.name==="NotAllowedError"?"当前环境未允许复制，请使用另存为":e.message||"导出失败，请重试","bad");
+  }finally{state.busy=false;btn.textContent=old;refresh()}
+}
+$("#copyBtn").onclick=()=>runExport("copy");$("#downloadBtn").onclick=()=>runExport("save");
+document.addEventListener("visibilitychange",()=>{if(document.hidden)persistNow()});
+window.addEventListener("pagehide",persistNow);
+window.addEventListener("blur",persistNow);
+
+(async()=>{
+  try{
+    const saved=await projectRepository.load();
+    if(saved){
+      Object.assign(state,{zoom:saved.zoom||1,panX:saved.panX||0,panY:saved.panY||0,
+        logoEnabled:!!saved.logoEnabled,logoSize:saved.logoSize||.24,
+        dimEnabled:saved.dimEnabled!==false,dimStrength:saved.dimStrength||.45});
+      if(saved.source)state.source=await imageService.fromData(saved.source.dataUrl,saved.source.name,"source",true);
+      if(saved.logo)state.logo=await imageService.fromData(saved.logo.dataUrl,saved.logo.name,"logo",true);
+      if(state.source)$("#sourceMeta").textContent=`${state.source.name} · ${state.source.width} × ${state.source.height}`;
+      if(state.logo)$("#logoName").textContent=state.logo.name;
+      refresh();persistNow();$("#saveState").textContent="编辑内容已自动保存";
+      message(state.source?"已恢复上次编辑":"选择图片后即可导出","good");
+    }else{refresh();$("#saveState").textContent="编辑内容将自动保存"}
+  }catch{
+    refresh();$("#saveState").textContent="上次内容恢复失败";$("#saveState").classList.add("bad");
+    message("请重新选择图片","bad");
+  }
+})();
+})();
+</script>
+</body>
+</html>

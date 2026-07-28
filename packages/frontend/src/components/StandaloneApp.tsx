@@ -25,7 +25,8 @@ import {
 	saveUploadedImages,
 	uploadToQiniu
 } from '../services/qiniuUpload';
-import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, FolderOpen, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
+import wechatCoverCropperAppHtml from '../apps/wechat-cover-cropper.html?raw';
+import {ArrowLeft, Cloud, CopyPlus, Crop, Download, Eye, FilePlus2, FileText, FolderOpen, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -85,7 +86,7 @@ interface StandaloneProject {
 
 type LovstudioProjectRow = Tables<'lovpen_projects'>;
 type LovstudioProjectInsert = TablesInsert<'lovpen_projects'>;
-type StandaloneWorkspaceView = 'editor' | 'template-market' | 'theme-market';
+type StandaloneWorkspaceView = 'editor' | 'template-market' | 'theme-market' | 'wechat-cover-cropper';
 
 interface StandaloneDocumentTemplate {
 	id: string;
@@ -647,7 +648,9 @@ export const StandaloneApp: React.FC = () => {
 	const isNewProjectDisabled = isCreatingBlankProject || isCreatingProjectWithQuota || isBlankProjectActive;
 	const isTemplateMarketView = workspaceView === 'template-market';
 	const isThemeMarketView = workspaceView === 'theme-market';
+	const isWechatCoverCropperView = workspaceView === 'wechat-cover-cropper';
 	const isMarketView = isTemplateMarketView || isThemeMarketView;
+	const isSinglePanelView = isMarketView || isWechatCoverCropperView;
 	const logWorkspaceLayout = useCallback((source: string, observedSize?: {width: number; height: number}) => {
 		const workspace = layoutRef.current;
 		const root = document.getElementById('root');
@@ -718,6 +721,7 @@ export const StandaloneApp: React.FC = () => {
 			layoutState: {
 				isWideLayout,
 				isMarketView,
+				isSinglePanelView,
 				projectListWidth,
 				projectListHeight,
 				editorWidth,
@@ -727,7 +731,7 @@ export const StandaloneApp: React.FC = () => {
 
 		console.log('[DEBUG][StandaloneApp] workspace layout:', debugPayload);
 		console.log('[DEBUG][StandaloneApp] workspace layout json:', JSON.stringify(debugPayload));
-	}, [editorHeight, editorWidth, isMarketView, isWideLayout, projectListHeight, projectListWidth]);
+	}, [editorHeight, editorWidth, isMarketView, isSinglePanelView, isWideLayout, projectListHeight, projectListWidth]);
 
 	useEffect(() => {
 		markdownRef.current = markdown;
@@ -870,18 +874,18 @@ export const StandaloneApp: React.FC = () => {
 			const nextProjectListWidth = clamp(
 				projectListWidth,
 				PROJECT_LIST_MIN_WIDTH,
-				getProjectListMaxWidth(width, isMarketView)
+				getProjectListMaxWidth(width, isSinglePanelView)
 			);
 			const nextProjectListHeight = clamp(
 				projectListHeight,
 				PROJECT_LIST_MIN_HEIGHT,
-				getProjectListMaxHeight(height, isMarketView)
+				getProjectListMaxHeight(height, isSinglePanelView)
 			);
 			setProjectListWidth((current) =>
-				clamp(current, PROJECT_LIST_MIN_WIDTH, getProjectListMaxWidth(width, isMarketView))
+				clamp(current, PROJECT_LIST_MIN_WIDTH, getProjectListMaxWidth(width, isSinglePanelView))
 			);
 			setProjectListHeight((current) =>
-				clamp(current, PROJECT_LIST_MIN_HEIGHT, getProjectListMaxHeight(height, isMarketView))
+				clamp(current, PROJECT_LIST_MIN_HEIGHT, getProjectListMaxHeight(height, isSinglePanelView))
 			);
 			setEditorWidth((current) =>
 				clamp(current, EDITOR_MIN_WIDTH, getEditorMaxWidth(width, nextProjectListWidth))
@@ -893,7 +897,7 @@ export const StandaloneApp: React.FC = () => {
 
 		resizeObserver.observe(container);
 		return () => resizeObserver.disconnect();
-	}, [isMarketView, logWorkspaceLayout, projectListHeight, projectListWidth]);
+	}, [isSinglePanelView, logWorkspaceLayout, projectListHeight, projectListWidth]);
 
 	const startProjectListResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
 		const container = layoutRef.current;
@@ -912,20 +916,20 @@ export const StandaloneApp: React.FC = () => {
 				const nextWidth = clamp(
 					moveEvent.clientX - rect.left,
 					PROJECT_LIST_MIN_WIDTH,
-					getProjectListMaxWidth(rect.width, isMarketView)
+					getProjectListMaxWidth(rect.width, isSinglePanelView)
 				);
 				setProjectListWidth(nextWidth);
-				if (!isMarketView) {
+				if (!isSinglePanelView) {
 					setEditorWidth((current) => clamp(current, EDITOR_MIN_WIDTH, getEditorMaxWidth(rect.width, nextWidth)));
 				}
 			} else {
 				const nextHeight = clamp(
 					moveEvent.clientY - rect.top,
 					PROJECT_LIST_MIN_HEIGHT,
-					getProjectListMaxHeight(rect.height, isMarketView)
+					getProjectListMaxHeight(rect.height, isSinglePanelView)
 				);
 				setProjectListHeight(nextHeight);
-				if (!isMarketView) {
+				if (!isSinglePanelView) {
 					setEditorHeight((current) => clamp(current, EDITOR_MIN_HEIGHT, getEditorMaxHeight(rect.height, nextHeight)));
 				}
 			}
@@ -945,7 +949,7 @@ export const StandaloneApp: React.FC = () => {
 		window.addEventListener('pointermove', onPointerMove);
 		window.addEventListener('pointerup', stopResize);
 		window.addEventListener('pointercancel', stopResize);
-	}, [isMarketView, isWideLayout]);
+	}, [isSinglePanelView, isWideLayout]);
 
 	const startEditorResize = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
 		const container = layoutRef.current;
@@ -1217,6 +1221,10 @@ export const StandaloneApp: React.FC = () => {
 
 	const openThemeMarket = useCallback(() => {
 		setWorkspaceView('theme-market');
+	}, []);
+
+	const openWechatCoverCropper = useCallback(() => {
+		setWorkspaceView('wechat-cover-cropper');
 	}, []);
 
 	const installThemeFromMarket = useCallback(async (template: Template) => {
@@ -1923,7 +1931,7 @@ export const StandaloneApp: React.FC = () => {
 					width: `min(100%, ${WORKSPACE_MAX_WIDTH_CSS_PX}px)`,
 					marginInline: 'auto',
 					...(isWideLayout
-						? isMarketView
+						? isSinglePanelView
 							? {
 							gridTemplateColumns: `${projectListWidth}px ${RESIZER_SIZE}px minmax(0, 1fr)`,
 							gridTemplateRows: 'minmax(0, 1fr)'
@@ -1932,7 +1940,7 @@ export const StandaloneApp: React.FC = () => {
 							gridTemplateColumns: `${projectListWidth}px ${RESIZER_SIZE}px ${editorWidth}px ${RESIZER_SIZE}px minmax(0, 1fr)`,
 							gridTemplateRows: 'minmax(0, 1fr)'
 						}
-						: isMarketView
+						: isSinglePanelView
 							? {
 							gridTemplateColumns: 'minmax(0, 1fr)',
 							gridTemplateRows: `${projectListHeight}px ${RESIZER_SIZE}px minmax(0, 1fr)`
@@ -1994,6 +2002,23 @@ export const StandaloneApp: React.FC = () => {
 										<Palette size={15} strokeWidth={1.8} />
 										<span>主题市场</span>
 									</button>
+									<div className="mt-2 border-t border-[#E1DED4] pt-2">
+										<div className="mb-1.5 px-1 text-[10px] font-semibold tracking-[0.12em] text-[#8A8175]">
+											Yoda Apps
+										</div>
+										<button
+											type="button"
+											className={`flex h-9 w-full items-center gap-2 rounded-md border px-2.5 text-left text-sm font-medium transition-colors ${
+												isWechatCoverCropperView
+													? 'border-[#CC785C] bg-white text-[#B9654C]'
+													: 'border-[#D8D2C4] bg-white text-[#4F4B45] hover:bg-[#F2F0EA]'
+											}`}
+											onClick={openWechatCoverCropper}
+										>
+											<Crop size={15} strokeWidth={1.8} />
+											<span>公众号封面裁切器</span>
+										</button>
+									</div>
 								</div>
 							</div>
 						<div className="min-h-0 flex-1 overflow-y-auto p-2">
@@ -2096,7 +2121,17 @@ export const StandaloneApp: React.FC = () => {
 							}}
 							onPointerDown={startProjectListResize}
 						/>
-							{isMarketView ? (
+							{isWechatCoverCropperView ? (
+								<main className="min-w-0 overflow-hidden bg-[#F3F0EA]">
+									<iframe
+										title="公众号封面裁切器"
+										sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-same-origin"
+										allow="clipboard-write"
+										srcDoc={wechatCoverCropperAppHtml}
+										className="h-full w-full border-0 bg-[#F3F0EA]"
+									/>
+								</main>
+							) : isMarketView ? (
 								<main className="min-w-0 overflow-hidden bg-[#FDFCF9]">
 									<div className="flex h-full min-h-0 flex-col">
 										<div className="flex min-h-14 items-center justify-between gap-3 border-b border-[#E8E3D8] bg-[#FDFCF9] px-4 py-3 lg:px-6">
