@@ -184,6 +184,9 @@ const extractLinesFromNode = (node: Node): Node[][] => {
 const preserveCodeSpacing = (container: HTMLElement): void => {
 	container.querySelectorAll('pre').forEach((pre) => {
 		const preElement = pre as HTMLElement;
+		preElement.style.width = '100%';
+		preElement.style.maxWidth = '100%';
+		preElement.style.boxSizing = 'border-box';
 		preElement.style.overflow = 'auto';
 		preElement.style.overflowWrap = 'normal';
 		preElement.style.wordBreak = 'normal';

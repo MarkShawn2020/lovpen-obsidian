@@ -124,6 +124,11 @@ export interface CodeBlockStyleBackup {
 	maxWidth: string;
 	width: string;
 	zoom: string;
+	codeElement: HTMLElement;
+	codeDisplay: string;
+	codeMaxWidth: string;
+	codeWidth: string;
+	codeZoom: string;
 }
 
 /**
@@ -149,13 +154,19 @@ export function applyCodeBlockScale(container: HTMLElement): CodeBlockScaleResul
 
 	preElements.forEach((pre) => {
 		const preEl = pre as HTMLElement;
+		const codeEl = preEl.querySelector('code') as HTMLElement | null;
+		if (!codeEl) return;
 
-		// 记录原始尺寸（在任何修改之前）
-		const targetWidth = preEl.clientWidth;
+		// 代码文字应适配代码块的内容宽度，但代码块背景始终保持满宽。
+		const preStyle = getComputedStyle(preEl);
+		const horizontalPadding =
+			Number.parseFloat(preStyle.paddingLeft || '0') +
+			Number.parseFloat(preStyle.paddingRight || '0');
+		const targetWidth = Math.max(0, preEl.clientWidth - horizontalPadding);
 
-		// 检测横向溢出：scrollWidth > clientWidth
-		if (preEl.scrollWidth > targetWidth + 1) {
-			logger.debug(`[代码块缩放] 检测到溢出: scrollWidth=${preEl.scrollWidth}, targetWidth=${targetWidth}`);
+		// 检测代码内容是否横向溢出。
+		if (codeEl.scrollWidth > targetWidth + 1) {
+			logger.debug(`[代码块缩放] 检测到溢出: scrollWidth=${codeEl.scrollWidth}, targetWidth=${targetWidth}`);
 
 			// 备份原始样式
 			backups.set(preEl, {
@@ -163,24 +174,26 @@ export function applyCodeBlockScale(container: HTMLElement): CodeBlockScaleResul
 				maxWidth: preEl.style.maxWidth,
 				width: preEl.style.width,
 				zoom: preEl.style.getPropertyValue('zoom'),
+				codeElement: codeEl,
+				codeDisplay: codeEl.style.display,
+				codeMaxWidth: codeEl.style.maxWidth,
+				codeWidth: codeEl.style.width,
+				codeZoom: codeEl.style.getPropertyValue('zoom'),
 			});
 
-			// 设置 fit-content 让代码块完整展开
+			// 只展开并缩放代码文字，避免代码块背景随内容一起收窄。
 			preEl.style.overflow = 'visible';
-			preEl.style.maxWidth = 'none';
-			preEl.style.width = 'fit-content';
+			codeEl.style.display = 'block';
+			codeEl.style.maxWidth = 'none';
+			codeEl.style.width = 'fit-content';
 
-			// 获取展开后的实际宽度
-			const actualWidth = preEl.offsetWidth;
+			const actualWidth = codeEl.offsetWidth;
 
 			// 计算缩放比例
 			const scaleRatio = targetWidth / actualWidth;
 			logger.debug(`[代码块缩放] 应用缩放: actualWidth=${actualWidth}, targetWidth=${targetWidth}, zoom=${scaleRatio.toFixed(3)}`);
 
-			// 使用 zoom 进行缩放
-			// zoom 会真正改变元素的布局尺寸，截图库可以正确处理
-			// 不需要负 margin 补偿，因为布局会自动调整
-			preEl.style.setProperty('zoom', String(scaleRatio));
+			codeEl.style.setProperty('zoom', String(scaleRatio));
 		}
 	});
 
@@ -196,6 +209,10 @@ export function applyCodeBlockScale(container: HTMLElement): CodeBlockScaleResul
 			preEl.style.maxWidth = backup.maxWidth;
 			preEl.style.width = backup.width;
 			preEl.style.setProperty('zoom', backup.zoom);
+			backup.codeElement.style.display = backup.codeDisplay;
+			backup.codeElement.style.maxWidth = backup.codeMaxWidth;
+			backup.codeElement.style.width = backup.codeWidth;
+			backup.codeElement.style.setProperty('zoom', backup.codeZoom);
 		});
 		logger.debug(`[代码块缩放] 已恢复 ${backups.size} 个代码块的原始样式`);
 	};

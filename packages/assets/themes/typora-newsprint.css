@@ -171,6 +171,8 @@
 }
 
 .lovpen-renderer pre {
+	width: 100%;
+	max-width: 100%;
 	margin: 0.3em 0 1.75em;
 	padding: 1em 1.2em 1.05em;
 	color: #2d3033;
@@ -178,6 +180,7 @@
 	border: 1px solid var(--newsprint-rule);
 	border-radius: 4px;
 	box-shadow: inset 3px 0 0 #c7c1b5;
+	box-sizing: border-box;
 	overflow-x: auto;
 	line-height: 1.7;
 	tab-size: 2;
