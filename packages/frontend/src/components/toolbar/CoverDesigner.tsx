@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {CoverData} from "@/components/toolbar/CoverData";
 import {CoverCard} from "@/components/toolbar/CoverCard";
 import {ImageSelectionModal} from "@/components/toolbar/ImageSelectionModal";
+import {WechatCoverCropper} from "@/components/toolbar/WechatCoverCropper";
 import {CoverAspectRatio, CoverImageSource, ExtractedImage, GenerationStatus} from "@/components/toolbar/cover/types";
 import {logger} from "../../../../shared/src/logger";
 import {Download, RotateCcw, Sparkles, Settings, Eye, X, Check, Copy, Plus} from "lucide-react";
@@ -760,6 +761,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 
 	return (
 		<div className="@container space-y-4 relative">
+			<WechatCoverCropper />
+
 			{/* 卡片1: 封面设计 */}
 			<div className="bg-white rounded-xl border border-[#E8E6DC] p-4 shadow-sm space-y-3">
 				{/* 头部和操作按钮 */}
