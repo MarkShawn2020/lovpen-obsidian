@@ -29,3 +29,5 @@ vite.config.ts.timestamp*
 *.zip
 .vercel
 supabase/.temp
+.claude/settings.local.json
+.codex/config.toml
