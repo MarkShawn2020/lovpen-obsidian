@@ -42,10 +42,10 @@
 		{
 			"id": "typora-newsprint",
 			"name": "Typora Newsprint",
-			"description": "经典报纸印刷风格，衬线字体，温暖纸张色调",
+			"description": "清爽铅印风格，衬线正文、近白纸色与克制代码配色",
 			"author": "Typora",
-			"version": "1.0.0",
-			"tags": ["报纸风格", "衬线字体", "经典排版"],
+			"version": "1.1.0",
+			"tags": ["编辑排版", "衬线字体", "清爽代码"],
 			"builtIn": true,
 			"theme": "typora-newsprint",
 			"codeHighlight": "github",
