@@ -720,66 +720,70 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 		}
 	};
 
-	// 使用zip打包下载所有封面
+	const triggerBrowserDownload = (blob: Blob, fileName: string) => {
+		const url = URL.createObjectURL(blob);
+		const link = document.createElement('a');
+		link.href = url;
+		link.download = fileName;
+		link.style.display = 'none';
+		document.body.appendChild(link);
+		link.click();
+		window.setTimeout(() => {
+			link.remove();
+			URL.revokeObjectURL(url);
+		}, 0);
+	};
+
+	// 单张直接下载，多张打包下载
 	const downloadWithBrowserDownload = async (covers: CoverData[]) => {
 		const cover1 = covers.find(c => c.aspectRatio === '2.35:1' || c.aspectRatio === '2.25:1');
 		const cover2 = covers.find(c => c.aspectRatio === '1:1');
 
 		try {
-			const zip = new JSZip();
-			let fileCount = 0;
-
-			// 添加单独的封面到zip
+			const preparedCovers: Array<{
+				arrayBuffer: ArrayBuffer;
+				fileName: string;
+			}> = [];
 			for (const [index, cover] of covers.entries()) {
 				try {
 					const arrayBuffer = await getImageArrayBuffer(cover.imageUrl);
 					const aspectStr = cover.aspectRatio.replace(':', '-').replace('.', '_');
 					const fileName = `lovpen-cover-${index + 1}-${aspectStr}.png`;
-					zip.file(fileName, arrayBuffer);
-					fileCount++;
+					preparedCovers.push({arrayBuffer, fileName});
 				} catch (error) {
 					console.error(`准备封面 ${index + 1} 失败:`, error);
 				}
 			}
 
-			// 如果有两个封面，添加拼接图到zip
+			if (preparedCovers.length === 0) {
+				alert('没有有效的封面可以下载');
+				return;
+			}
+
+			if (preparedCovers.length === 1) {
+				const [{arrayBuffer, fileName}] = preparedCovers;
+				triggerBrowserDownload(new Blob([arrayBuffer], {type: 'image/png'}), fileName);
+				return;
+			}
+
+			const zip = new JSZip();
+			for (const preparedCover of preparedCovers) {
+				zip.file(preparedCover.fileName, preparedCover.arrayBuffer);
+			}
+
 			if (cover1 && cover2) {
 				try {
 					const combinedBlob = await createCombinedCoverBlob(cover1, cover2);
 					const arrayBuffer = await combinedBlob.arrayBuffer();
-				const fileName = 'lovpen-cover-combined-3_35_1.jpg';
+					const fileName = 'lovpen-cover-combined-3_35_1.jpg';
 					zip.file(fileName, arrayBuffer);
-					fileCount++;
 				} catch (error) {
 					console.error("准备拼接封面失败:", error);
 				}
 			}
 
-			if (fileCount === 0) {
-				alert('没有有效的封面可以下载');
-				return;
-			}
-
-			// 生成zip文件
 			const zipBlob = await zip.generateAsync({type: 'blob'});
-
-			// 创建下载链接
-			const url = URL.createObjectURL(zipBlob);
-			const a = document.createElement('a');
-			a.href = url;
-			a.download = `lovpen-covers-${Date.now()}.zip`;
-			a.style.display = 'none';
-
-			document.body.appendChild(a);
-			a.click();
-
-			// 清理
-			setTimeout(() => {
-				// document.body.removeChild(a);
-				// URL.revokeObjectURL(url);
-			}, 2000);
-
-
+			triggerBrowserDownload(zipBlob, `lovpen-covers-${Date.now()}.zip`);
 		} catch (error) {
 			console.error('创建zip文件失败:', error);
 			alert('下载失败，请重试');
