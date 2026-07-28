@@ -1,11 +1,10 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {CoverData} from "@/components/toolbar/CoverData";
-import {CoverCard} from "@/components/toolbar/CoverCard";
 import {ImageSelectionModal} from "@/components/toolbar/ImageSelectionModal";
-import {WechatCoverCropper} from "@/components/toolbar/WechatCoverCropper";
+import {CoverSourceSelection, UnifiedCoverEditor} from "@/components/toolbar/UnifiedCoverEditor";
 import {CoverAspectRatio, CoverImageSource, ExtractedImage, GenerationStatus} from "@/components/toolbar/cover/types";
 import {logger} from "../../../../shared/src/logger";
-import {Download, RotateCcw, Sparkles, Settings, Eye, X, Check, Copy, Plus} from "lucide-react";
+import {Download, Sparkles, Settings, Eye, X, Check, Copy, Plus} from "lucide-react";
 import {persistentStorageService} from '../../services/persistentStorage';
 import {imageGenerationService} from '../../services/imageGenerationService';
 import {ViteReactSettings, UploadedImage} from '../../types';
@@ -100,6 +99,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 	// 模态框状态
 	const [selectedCoverNumber, setSelectedCoverNumber] = useState<1 | 2 | null>(null);
 	const [showImageSelection, setShowImageSelection] = useState(false);
+	const [imageSelectionInitialTab, setImageSelectionInitialTab] = useState<'article' | 'library'>('article');
+	const [coverEditorSelection, setCoverEditorSelection] = useState<CoverSourceSelection | null>(null);
 
 	// 共享状态
 	const [selectedImages, setSelectedImages] = useState<ExtractedImage[]>([]);
@@ -206,11 +207,9 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 
 	const getDimensions = useCallback((coverNum: 1 | 2) => {
 		if (coverNum === 1) {
-			// 封面1固定为2.25:1比例，提高分辨率
-			return {width: 1350, height: 600, aspectRatio: '2.25:1' as CoverAspectRatio};
+			return {width: 1645, height: 700, aspectRatio: '2.35:1' as CoverAspectRatio};
 		} else {
-			// 封面2固定为1:1比例，高度与封面1保持一致
-			return {width: 600, height: 600, aspectRatio: '1:1' as CoverAspectRatio};
+			return {width: 700, height: 700, aspectRatio: '1:1' as CoverAspectRatio};
 		}
 	}, []);
 
@@ -395,16 +394,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 				return cover;
 			}
 
-			// blob URL 需要恢复，优先使用 originalImageUrl
-			if (cover.originalImageUrl && !cover.originalImageUrl.startsWith('blob:')) {
-				// 原始图片是可持久化的 URL（http/https/data:）
-				logger.info(`[CoverDesigner] 使用原始图片URL恢复封面${coverNumber}`, {
-					originalImageUrl: cover.originalImageUrl.substring(0, 80)
-				});
-				return {...cover, imageUrl: cover.originalImageUrl};
-			}
-
-			// 如果原始图片也是 blob URL，尝试通过文件名从档案库恢复
+			// 优先恢复已经合成并保存的封面，避免重新显示裁切前的原图
 			if (cover.originalFileName) {
 				const matchedFile = await findMatchedFile(cover.originalFileName, data.savedAt);
 				if (matchedFile) {
@@ -414,6 +404,13 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 				} else {
 					logger.warn(`[CoverDesigner] 未找到匹配的档案库文件: ${cover.originalFileName}`);
 				}
+			}
+
+			if (cover.originalImageUrl && !cover.originalImageUrl.startsWith('blob:')) {
+				logger.info(`[CoverDesigner] 使用原始图片URL恢复封面${coverNumber}`, {
+					originalImageUrl: cover.originalImageUrl.substring(0, 80)
+				});
+				return {...cover, imageUrl: cover.originalImageUrl};
 			}
 
 			// 兼容旧数据：尝试使用 data.originalFileName
@@ -595,38 +592,23 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 		await saveCoverData(coverNum, coverData, source);
 	}, [getDimensions, setCoverPreview, saveCoverData]);
 
-	// 处理封面卡片点击
-	const handleCoverCardClick = (coverNumber: 1 | 2) => {
-		logger.info(`[CoverDesigner] 封面卡片点击事件触发: 封面${coverNumber}`);
-		console.log(`[CoverDesigner] 点击封面${coverNumber}，设置状态:`, {
-			showImageSelection: true,
-			selectedCoverNumber: coverNumber
-		});
+	const handleRequestCoverSource = useCallback((coverNumber: 1 | 2, source: 'article' | 'library') => {
 		setSelectedCoverNumber(coverNumber);
+		setImageSelectionInitialTab(source);
 		setShowImageSelection(true);
-	};
+	}, []);
 
-	// 处理图片选择
-	const handleImageSelect = async (imageUrl: string, source: CoverImageSource, originalImageUrl?: string, originalFileName?: string) => {
+	const handleImageSelect = (imageUrl: string, source: CoverImageSource, _originalImageUrl?: string, originalFileName?: string) => {
 		if (!selectedCoverNumber) return;
-
-		try {
-			await createCover(imageUrl, source, selectedCoverNumber, originalImageUrl, originalFileName);
-			setShowImageSelection(false);
-			setSelectedCoverNumber(null);
-		} catch (error) {
-			logger.error('[CoverDesigner] Error creating cover:', error);
-		}
-	};
-
-	// 清空封面
-	const handleClearCover = (coverNumber: 1 | 2) => {
-		if (coverNumber === 1) {
-			setCover1Data(undefined);
-		} else {
-			setCover2Data(undefined);
-		}
-		clearCoverPreview(coverNumber);
+		setCoverEditorSelection({
+			id: Date.now(),
+			coverNumber: selectedCoverNumber,
+			imageUrl,
+			source,
+			originalFileName,
+		});
+		setShowImageSelection(false);
+		setSelectedCoverNumber(null);
 	};
 
 	const handleDownloadCovers = useCallback(async () => {
@@ -655,18 +637,6 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 
 		logger.info(`[CoverDesigner] 清空封面${coverNumber}预览`);
 	}, []);
-
-	// 清空单个封面预览的功能
-	const handleClearPreviews = useCallback((coverNumber: 1 | 2) => {
-		clearCoverPreview(coverNumber);
-	}, [clearCoverPreview]);
-
-	// 清空全部封面预览
-	const clearAllPreviews = useCallback(() => {
-		clearCoverPreview(1);
-		clearCoverPreview(2);
-		logger.debug('[CoverDesigner] 清空全部封面持久化数据');
-	}, [clearCoverPreview]);
 
 	// AI 生成是否可用
 	const isAIAvailable = settings?.aiProvider === 'zenmux' && !!settings?.zenmuxApiKey?.trim();
@@ -761,64 +731,15 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 
 	return (
 		<div className="@container space-y-4 relative">
-			<WechatCoverCropper />
-
-			{/* 卡片1: 封面设计 */}
-			<div className="bg-white rounded-xl border border-[#E8E6DC] p-4 shadow-sm space-y-3">
-				{/* 头部和操作按钮 */}
-				<div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 sm:gap-0">
-					<h4 className="text-sm font-medium text-foreground">封面预览</h4>
-					<div className="flex space-x-1 sm:space-x-2">
-						<button
-							onClick={handleDownloadCovers}
-							className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm"
-							disabled={!cover1Data && !cover2Data}
-						>
-							<Download className="h-3 w-3 sm:h-4 sm:w-4"/>
-							<span className="hidden @md:inline">
-								下载封面 ({(cover1Data ? 1 : 0) + (cover2Data ? 1 : 0)})
-							</span>
-						</button>
-						<button
-							disabled={!cover1Data && !cover2Data}
-							onClick={() => {
-								setCover1Data(undefined);
-								setCover2Data(undefined);
-								clearCoverPreview(1);
-								clearCoverPreview(2);
-							}}
-							className="flex items-center gap-1 sm:gap-2 px-2 sm:px-3 py-2 bg-muted hover:bg-accent text-muted-foreground hover:text-foreground rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm border border-border"
-						>
-							<RotateCcw className="h-3 w-3 sm:h-4 sm:w-4"/>
-							<span className="hidden @md:inline">清空全部</span>
-						</button>
-					</div>
-				</div>
-
-				{/* 封面卡片区域 - Grid 布局，宽度比例 2.25:1 使高度自然相等 */}
-				<div className="grid grid-cols-1 sm:grid-cols-[2.25fr_1fr] gap-2 sm:gap-3 w-full [&>*]:min-w-0">
-					<CoverCard
-						coverData={cover1Data}
-						aspectRatio={2.25}
-						label="封面1 (2.25:1)"
-						placeholder="点击添加封面1"
-						isGenerating={generationStatus.isGenerating && selectedCoverNumber === 1}
-						generationProgress={generationStatus.progress}
-						onClick={() => handleCoverCardClick(1)}
-						onClear={() => handleClearCover(1)}
-					/>
-					<CoverCard
-						coverData={cover2Data}
-						aspectRatio={1}
-						label="封面2 (1:1)"
-						placeholder="点击添加封面2"
-						isGenerating={generationStatus.isGenerating && selectedCoverNumber === 2}
-						generationProgress={generationStatus.progress}
-						onClick={() => handleCoverCardClick(2)}
-						onClear={() => handleClearCover(2)}
-					/>
-				</div>
-			</div>
+			<UnifiedCoverEditor
+				cover1={cover1Data}
+				cover2={cover2Data}
+				incomingSelection={coverEditorSelection}
+				onRequestSource={handleRequestCoverSource}
+				onCommit={createCover}
+				onClear={clearCoverPreview}
+				onDownload={handleDownloadCovers}
+			/>
 
 			{/* 卡片2: AI 智能生成区域 */}
 			<div className="bg-white rounded-xl border border-[#E8E6DC] p-4 shadow-sm">
@@ -872,7 +793,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 								onChange={(e) => setAiTargetCover(Number(e.target.value) as 1 | 2)}
 								className="px-2 py-1.5 text-xs border border-input rounded-lg bg-background focus:ring-2 focus:ring-primary focus:border-transparent"
 							>
-								<option value={1}>封面1 (2.25:1)</option>
+								<option value={1}>公众号首图 (2.35:1)</option>
 								<option value={2}>封面2 (1:1)</option>
 							</select>
 
@@ -1000,12 +921,16 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 					}}
 					onImageSelect={handleImageSelect}
 					coverNumber={selectedCoverNumber!}
-					aspectRatio={selectedCoverNumber === 1 ? '2.25:1' : '1:1'}
+					aspectRatio={selectedCoverNumber === 1 ? '2.35:1' : '1:1'}
 					selectedImages={selectedImages}
 					getDimensions={() => getDimensions(selectedCoverNumber!)}
 					settings={settings}
 					onOpenAISettings={onOpenAISettings}
 					uploadedImages={uploadedImages}
+					skipCrop={true}
+					hideAITab={true}
+					initialTab={imageSelectionInitialTab}
+					title="选择封面图片"
 				/>
 			)}
 
@@ -1019,7 +944,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 						setShowReferencePicker(false);
 					}}
 					coverNumber={aiTargetCover}
-					aspectRatio={aiTargetCover === 1 ? '2.25:1' : '1:1'}
+					aspectRatio={aiTargetCover === 1 ? '2.35:1' : '1:1'}
 					selectedImages={selectedImages}
 					getDimensions={() => getDimensions(aiTargetCover)}
 					settings={settings}

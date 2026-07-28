@@ -1,4 +1,4 @@
-export type CoverAspectRatio = '2.25:1' | '1:1' | 'custom';
+export type CoverAspectRatio = '2.35:1' | '2.25:1' | '1:1' | 'custom';
 export type CoverImageSource = 'article' | 'upload' | 'library' | 'covers' | 'ai';
 
 export interface ExtractedImage {

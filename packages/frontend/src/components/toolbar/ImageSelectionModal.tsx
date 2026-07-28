@@ -31,6 +31,8 @@ interface ImageSelectionModalProps {
 	// 跳过裁切与 AI 生成标签，用于参考图选择等场景
 	skipCrop?: boolean;
 	title?: string;
+	initialTab?: 'article' | 'library';
+	hideAITab?: boolean;
 }
 
 export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
@@ -43,11 +45,13 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 																			getDimensions,
 																			settings,
 																			onOpenAISettings,
-																			uploadedImages = [],
-																			skipCrop = false,
-																			title
-																		}) => {
-	const [activeTab, setActiveTab] = useState<CoverImageSource>('article');
+																				uploadedImages = [],
+																				skipCrop = false,
+																				title,
+																				initialTab = 'article',
+																				hideAITab = false
+																			}) => {
+	const [activeTab, setActiveTab] = useState<CoverImageSource>(initialTab);
 	const [selectedImageUrl, setSelectedImageUrl] = useState<string>('');
 
 	// 图片裁切相关状态
@@ -99,6 +103,9 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 
 	// 重置状态当模态框关闭时
 	useEffect(() => {
+		if (isOpen) {
+			setActiveTab(initialTab);
+		}
 		if (!isOpen) {
 			setSelectedImageUrl('');
 			setGenerationError('');
@@ -107,7 +114,7 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 			setCroppedImageUrl('');
 			setSelectedFileName('');
 		}
-	}, [isOpen]);
+	}, [initialTab, isOpen]);
 
 	const handleImageSelect = (imageUrl: string, fileName?: string) => {
 		logger.info('[ImageSelectionModal] handleImageSelect', {imageUrl: imageUrl.substring(0, 80), fileName, skipCrop});
@@ -275,7 +282,7 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 								onValueChange={(value) => setActiveTab(value as CoverImageSource)}
 								className="flex flex-col flex-1 min-h-0"
 							>
-								<TabsList className="grid w-full grid-cols-3 mb-2 shrink-0 bg-muted rounded-xl p-1">
+								<TabsList className={`grid w-full ${hideAITab ? 'grid-cols-2' : 'grid-cols-3'} mb-2 shrink-0 bg-muted rounded-xl p-1`}>
 									<TabsTrigger value="article" className="flex items-center gap-1.5 text-xs text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm rounded-lg">
 										<ImageIcon className="h-3.5 w-3.5"/>
 										文中图片
@@ -284,10 +291,12 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 										<Palette className="h-3.5 w-3.5"/>
 										档案库
 									</TabsTrigger>
-									<TabsTrigger value="ai" className="flex items-center gap-1.5 text-xs text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm rounded-lg">
-										<Sparkles className="h-3.5 w-3.5"/>
-										AI生成
-									</TabsTrigger>
+									{!hideAITab ? (
+										<TabsTrigger value="ai" className="flex items-center gap-1.5 text-xs text-muted-foreground data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm rounded-lg">
+											<Sparkles className="h-3.5 w-3.5"/>
+											AI生成
+										</TabsTrigger>
+									) : null}
 								</TabsList>
 
 								<TabsContent value="article" className="flex-1 min-h-0 relative">
@@ -319,7 +328,8 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 									</div>
 								</TabsContent>
 
-								<TabsContent value="ai" className="flex-1 min-h-0 overflow-y-auto" data-vaul-no-drag>
+								{!hideAITab ? (
+									<TabsContent value="ai" className="flex-1 min-h-0 overflow-y-auto" data-vaul-no-drag>
 									<div className="space-y-4">
 										{/* 未配置 ZenMux 时的提示 */}
 										{!isAIGenerationAvailable && (
@@ -435,7 +445,8 @@ export const ImageSelectionModal: React.FC<ImageSelectionModalProps> = ({
 											</div>
 										)}
 									</div>
-								</TabsContent>
+									</TabsContent>
+								) : null}
 							</Tabs>
 						</div>
 

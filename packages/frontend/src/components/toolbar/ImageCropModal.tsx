@@ -29,7 +29,7 @@ interface ImageCropModalProps {
 }
 
 const ASPECT_RATIOS: AspectRatio[] = [
-	{value: 2.25, label: '公众号封面', width: 900, height: 400},
+	{value: 2.35, label: '公众号首图', width: 1645, height: 700},
 	{value: 1, label: '正方形', width: 400, height: 400},
 ];
 

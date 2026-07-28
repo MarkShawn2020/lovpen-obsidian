@@ -722,7 +722,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
 	// 使用zip打包下载所有封面
 	const downloadWithBrowserDownload = async (covers: CoverData[]) => {
-		const cover1 = covers.find(c => c.aspectRatio === '2.25:1');
+		const cover1 = covers.find(c => c.aspectRatio === '2.35:1' || c.aspectRatio === '2.25:1');
 		const cover2 = covers.find(c => c.aspectRatio === '1:1');
 
 		try {
@@ -747,7 +747,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 				try {
 					const combinedBlob = await createCombinedCoverBlob(cover1, cover2);
 					const arrayBuffer = await combinedBlob.arrayBuffer();
-					const fileName = 'lovpen-cover-combined-3_25_1.jpg';
+				const fileName = 'lovpen-cover-combined-3_35_1.jpg';
 					zip.file(fileName, arrayBuffer);
 					fileCount++;
 				} catch (error) {
@@ -810,9 +810,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 		const canvas = document.createElement('canvas');
 		const ctx = canvas.getContext('2d');
 
-		// 设置画布尺寸 (3.25:1 比例，高度600px，提高分辨率)
-		const height = 600;
-		const width = height * 3.25;
+		// 公众号首图与分享方图并排拼接
+		const height = 700;
+		const width = height * 3.35;
 		canvas.width = width;
 		canvas.height = height;
 
@@ -833,8 +833,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 			loadImage(img2, url2)
 		]);
 
-		// 绘制第一张图 (2.25:1 比例)
-		const img1Width = height * 2.25;
+		// 绘制公众号首图 (2.35:1)
+		const img1Width = height * 2.35;
 		ctx?.drawImage(img1, 0, 0, img1Width, height);
 
 		// 绘制第二张图 (1:1 比例)
