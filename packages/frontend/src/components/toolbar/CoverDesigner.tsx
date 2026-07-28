@@ -611,10 +611,9 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 		setSelectedCoverNumber(null);
 	};
 
-	const handleDownloadCovers = useCallback(async () => {
-		const covers = [cover1Data, cover2Data].filter(Boolean) as CoverData[];
-		onDownloadCovers(covers);
-	}, [cover1Data, cover2Data, onDownloadCovers]);
+	const handleDownloadCovers = useCallback(async (covers: CoverData[]) => {
+		await onDownloadCovers(covers);
+	}, [onDownloadCovers]);
 
 
 	// 通用的清空封面预览函数

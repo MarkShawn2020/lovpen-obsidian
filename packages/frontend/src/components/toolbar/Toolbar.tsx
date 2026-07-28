@@ -734,7 +734,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 				try {
 					const arrayBuffer = await getImageArrayBuffer(cover.imageUrl);
 					const aspectStr = cover.aspectRatio.replace(':', '-').replace('.', '_');
-					const fileName = `lovpen-cover-${index + 1}-${aspectStr}.jpg`;
+					const fileName = `lovpen-cover-${index + 1}-${aspectStr}.png`;
 					zip.file(fileName, arrayBuffer);
 					fileCount++;
 				} catch (error) {
@@ -802,8 +802,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 		]);
 
 		// 创建blob URL
-		const blob1 = new Blob([arrayBuffer1], {type: 'image/jpeg'});
-		const blob2 = new Blob([arrayBuffer2], {type: 'image/jpeg'});
+		const blob1 = new Blob([arrayBuffer1], {type: 'image/png'});
+		const blob2 = new Blob([arrayBuffer2], {type: 'image/png'});
 		const url1 = URL.createObjectURL(blob1);
 		const url2 = URL.createObjectURL(blob2);
 

@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import Cropper from 'react-easy-crop';
-import {Check, Download, FileImage, Image as ImageIcon, Images, RotateCcw, Upload} from 'lucide-react';
+import {Check, Copy, Download, FileImage, Image as ImageIcon, Images, RotateCcw, Upload} from 'lucide-react';
 import {CoverData} from './CoverData';
 import {CoverImageSource} from './cover/types';
 import {Slider} from '../ui/slider';
@@ -35,7 +35,7 @@ interface UnifiedCoverEditorProps {
 		originalFileName?: string
 	) => Promise<void>;
 	onClear: (coverNumber: 1 | 2) => void;
-	onDownload: () => void;
+	onDownload: (covers: CoverData[]) => Promise<void> | void;
 }
 
 interface CoverDraft {
@@ -108,6 +108,30 @@ const loadImage = (url: string): Promise<HTMLImageElement> =>
 		image.src = url;
 	});
 
+const getCenteredCropArea = (image: HTMLImageElement, aspect: number): CropArea => {
+	const sourceWidth = image.naturalWidth;
+	const sourceHeight = image.naturalHeight;
+	const sourceAspect = sourceWidth / sourceHeight;
+
+	if (sourceAspect > aspect) {
+		const width = sourceHeight * aspect;
+		return {
+			x: (sourceWidth - width) / 2,
+			y: 0,
+			width,
+			height: sourceHeight,
+		};
+	}
+
+	const height = sourceWidth / aspect;
+	return {
+		x: 0,
+		y: (sourceHeight - height) / 2,
+		width: sourceWidth,
+		height,
+	};
+};
+
 export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 	cover1,
 	cover2,
@@ -125,19 +149,21 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 		2: draftFromCover(cover2),
 	}));
 	const [isHydrated, setIsHydrated] = useState(false);
-	const [isSaving, setIsSaving] = useState(false);
+	const [activeAction, setActiveAction] = useState<'save' | 'copy' | 'download' | null>(null);
 	const [error, setError] = useState('');
+	const [successMessage, setSuccessMessage] = useState('');
 
 	const draft = drafts[activeCover];
 	const format = COVER_FORMATS[activeCover];
 	const savedCover = activeCover === 1 ? cover1 : cover2;
-	const savedCoverCount = Number(Boolean(cover1)) + Number(Boolean(cover2));
+	const draftCoverCount = Number(Boolean(drafts[1].sourceUrl)) + Number(Boolean(drafts[2].sourceUrl));
 
 	const updateDraft = useCallback((patch: Partial<CoverDraft>) => {
 		setDrafts((current) => ({
 			...current,
 			[activeCover]: {...current[activeCover], ...patch},
 		}));
+		setSuccessMessage('');
 	}, [activeCover]);
 
 	useEffect(() => {
@@ -327,47 +353,50 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 		}
 	}, [activeCover, updateDraft]);
 
-	const createComposedCover = useCallback(async (): Promise<string> => {
-		if (!draft.sourceUrl || !draft.cropArea) {
-			throw new Error('请先选择图片并调整构图');
+	const createComposedCover = useCallback(async (coverNumber: 1 | 2): Promise<Blob> => {
+		const targetDraft = drafts[coverNumber];
+		const targetFormat = COVER_FORMATS[coverNumber];
+		if (!targetDraft.sourceUrl) {
+			throw new Error('请先选择封面图片');
 		}
 
-		const sourceImage = await loadImage(draft.sourceUrl);
+		const sourceImage = await loadImage(targetDraft.sourceUrl);
+		const cropArea = targetDraft.cropArea || getCenteredCropArea(sourceImage, targetFormat.aspect);
 		const canvas = document.createElement('canvas');
 		const context = canvas.getContext('2d');
 		if (!context) throw new Error('封面画布初始化失败');
 
-		canvas.width = format.width;
-		canvas.height = format.height;
+		canvas.width = targetFormat.width;
+		canvas.height = targetFormat.height;
 		context.drawImage(
 			sourceImage,
-			draft.cropArea.x,
-			draft.cropArea.y,
-			draft.cropArea.width,
-			draft.cropArea.height,
+			cropArea.x,
+			cropArea.y,
+			cropArea.width,
+			cropArea.height,
 			0,
 			0,
-			format.width,
-			format.height
+			targetFormat.width,
+			targetFormat.height
 		);
 
-		if (draft.dimEnabled) {
-			context.fillStyle = `rgba(0, 0, 0, ${draft.dimStrength})`;
-			context.fillRect(0, 0, format.width, format.height);
+		if (targetDraft.dimEnabled) {
+			context.fillStyle = `rgba(0, 0, 0, ${targetDraft.dimStrength})`;
+			context.fillRect(0, 0, targetFormat.width, targetFormat.height);
 		}
 
-		if (draft.logoEnabled && draft.logoUrl) {
-			const logoImage = await loadImage(draft.logoUrl);
+		if (targetDraft.logoEnabled && targetDraft.logoUrl) {
+			const logoImage = await loadImage(targetDraft.logoUrl);
 			const scale = Math.min(
-				(format.width * draft.logoScale) / logoImage.naturalWidth,
-				(format.height * 0.45) / logoImage.naturalHeight
+				(targetFormat.width * targetDraft.logoScale) / logoImage.naturalWidth,
+				(targetFormat.height * 0.45) / logoImage.naturalHeight
 			);
 			const logoWidth = logoImage.naturalWidth * scale;
 			const logoHeight = logoImage.naturalHeight * scale;
 			context.drawImage(
 				logoImage,
-				(format.width - logoWidth) / 2,
-				(format.height - logoHeight) / 2,
+				(targetFormat.width - logoWidth) / 2,
+				(targetFormat.height - logoHeight) / 2,
 				logoWidth,
 				logoHeight
 			);
@@ -379,16 +408,18 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 					reject(new Error('封面生成失败'));
 					return;
 				}
-				resolve(URL.createObjectURL(blob));
+				resolve(blob);
 			}, 'image/png', 1);
 		});
-	}, [draft, format]);
+	}, [drafts]);
 
 	const handleCommit = useCallback(async () => {
-		setIsSaving(true);
+		setActiveAction('save');
 		setError('');
+		setSuccessMessage('');
 		try {
-			const imageUrl = await createComposedCover();
+			const blob = await createComposedCover(activeCover);
+			const imageUrl = URL.createObjectURL(blob);
 			await onCommit(
 				imageUrl,
 				draft.source,
@@ -396,17 +427,75 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 				draft.sourceUrl,
 				draft.originalFileName
 			);
+			setSuccessMessage(`${format.label}已保存`);
 		} catch (saveError) {
 			setError(saveError instanceof Error ? saveError.message : '封面生成失败');
 		} finally {
-			setIsSaving(false);
+			setActiveAction(null);
 		}
-	}, [activeCover, createComposedCover, draft, onCommit]);
+	}, [activeCover, createComposedCover, draft, format.label, onCommit]);
+
+	const handleCopy = useCallback(async () => {
+		setActiveAction('copy');
+		setError('');
+		setSuccessMessage('');
+		try {
+			const blob = await createComposedCover(activeCover);
+			await navigator.clipboard.write([
+				new ClipboardItem({'image/png': blob}),
+			]);
+			setSuccessMessage(`已复制${format.label}成品`);
+		} catch (copyError) {
+			setError(copyError instanceof Error ? copyError.message : '封面复制失败');
+		} finally {
+			setActiveAction(null);
+		}
+	}, [activeCover, createComposedCover, format.label]);
+
+	const handleDownload = useCallback(async () => {
+		setActiveAction('download');
+		setError('');
+		setSuccessMessage('');
+		const objectUrls: string[] = [];
+
+		try {
+			const covers: CoverData[] = [];
+			for (const coverNumber of [1, 2] as const) {
+				const targetDraft = drafts[coverNumber];
+				if (!targetDraft.sourceUrl) continue;
+
+				const targetFormat = COVER_FORMATS[coverNumber];
+				const blob = await createComposedCover(coverNumber);
+				const imageUrl = URL.createObjectURL(blob);
+				objectUrls.push(imageUrl);
+				covers.push({
+					id: `cover-export-${coverNumber}-${Date.now()}`,
+					imageUrl,
+					aspectRatio: targetFormat.ratio,
+					width: targetFormat.width,
+					height: targetFormat.height,
+					title: '',
+					description: '',
+					originalImageUrl: targetDraft.sourceUrl,
+					originalFileName: targetDraft.originalFileName,
+				});
+			}
+
+			await onDownload(covers);
+			setSuccessMessage(`已下载 ${covers.length} 张最终封面`);
+		} catch (downloadError) {
+			setError(downloadError instanceof Error ? downloadError.message : '封面下载失败');
+		} finally {
+			objectUrls.forEach((url) => URL.revokeObjectURL(url));
+			setActiveAction(null);
+		}
+	}, [createComposedCover, drafts, onDownload]);
 
 	const handleClear = useCallback(() => {
 		setDrafts((current) => ({...current, [activeCover]: emptyDraft()}));
 		onClear(activeCover);
 		setError('');
+		setSuccessMessage('');
 	}, [activeCover, onClear]);
 
 	const sourceLabel = useMemo(() => {
@@ -647,12 +736,17 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 			</div>
 
 			<div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8E6DC] bg-[#FBFAF7] px-4 py-3">
-				<div className="min-h-5 text-xs text-[#A5482D]" role="status">{error}</div>
+				<div
+					className={`min-h-5 text-xs ${error ? 'text-[#A5482D]' : 'text-[#56715B]'}`}
+					role="status"
+				>
+					{error || successMessage}
+				</div>
 				<div className="flex flex-wrap items-center gap-2">
 					<button
 						type="button"
 						onClick={handleClear}
-						disabled={!draft.sourceUrl && !savedCover}
+						disabled={activeAction !== null || (!draft.sourceUrl && !savedCover)}
 						className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-xs text-[#6E675D] hover:bg-[#F1EDE5] disabled:opacity-40"
 					>
 						<RotateCcw className="h-3.5 w-3.5" />
@@ -660,21 +754,32 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 					</button>
 					<button
 						type="button"
-						onClick={onDownload}
-						disabled={savedCoverCount === 0}
+						onClick={handleCopy}
+						disabled={!draft.sourceUrl || activeAction !== null}
+						className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-3 text-xs font-medium text-[#4F4B45] hover:bg-[#F3F0E9] disabled:opacity-40"
+					>
+						<Copy className="h-3.5 w-3.5" />
+						{activeAction === 'copy' ? '正在复制…' : '复制当前'}
+					</button>
+					<button
+						type="button"
+						onClick={handleDownload}
+						disabled={draftCoverCount === 0 || activeAction !== null}
 						className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-3 text-xs font-medium text-[#4F4B45] hover:bg-[#F3F0E9] disabled:opacity-40"
 					>
 						<Download className="h-3.5 w-3.5" />
-						下载已保存{savedCoverCount ? `（${savedCoverCount}）` : ''}
+						{activeAction === 'download'
+							? '正在生成…'
+							: `下载成品${draftCoverCount ? `（${draftCoverCount}）` : ''}`}
 					</button>
 					<button
 						type="button"
 						onClick={handleCommit}
-						disabled={!draft.sourceUrl || isSaving}
+						disabled={!draft.sourceUrl || activeAction !== null}
 						className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#CC785C] px-3.5 text-xs font-medium text-white hover:bg-[#B9654C] disabled:bg-[#D8D2C4]"
 					>
 						<Check className="h-3.5 w-3.5" />
-						{isSaving ? '正在保存…' : `保存${format.label}`}
+						{activeAction === 'save' ? '正在保存…' : `保存${format.label}`}
 					</button>
 				</div>
 			</div>
