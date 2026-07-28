@@ -16,8 +16,25 @@ interface WechatClipboardOptions {
 	backgroundSourceElement?: Element | null;
 }
 
+const LOVPEN_ACTION_SELECTOR = [
+	'.lovpen-code-copy-btn',
+	'.lovpen-code-copy-img-btn',
+	'.lovpen-code-upload-btn',
+	'.lovpen-code-info-btn',
+	'.lovpen-code-info-tooltip',
+	'.lovpen-table-copy-btn',
+	'.lovpen-table-copy-img-btn',
+	'.lovpen-table-upload-btn',
+	'.lovpen-table-info-btn',
+	'.lovpen-table-info-tooltip',
+].join(', ');
+
 const removeWechatUnsupportedElements = (container: HTMLElement): void => {
 	container.querySelectorAll('script, style, link[rel="stylesheet"]').forEach((element) => element.remove());
+};
+
+const removeLovpenActionElements = (container: HTMLElement): void => {
+	container.querySelectorAll(LOVPEN_ACTION_SELECTOR).forEach((element) => element.remove());
 };
 
 const isUsefulStyleValue = (value: string): boolean =>
@@ -253,10 +270,7 @@ export const extractWechatClipboardHTML = (
 			appendInlineComputedStyles(originalElement, cloneElement, baseStyles);
 		});
 
-		clone.querySelectorAll(
-			'.lovpen-code-copy-btn, .lovpen-code-copy-img-btn, .lovpen-code-upload-btn, .lovpen-code-info-btn, .lovpen-code-info-tooltip, .lovpen-table-copy-img-btn, .lovpen-table-upload-btn'
-		).forEach((element) => element.remove());
-
+		removeLovpenActionElements(clone);
 		removeWechatUnsupportedElements(clone);
 		preserveCodeSpacing(clone);
 
@@ -264,6 +278,7 @@ export const extractWechatClipboardHTML = (
 	} catch {
 		const tempContainer = document.createElement('div');
 		tempContainer.innerHTML = fallbackContent;
+		removeLovpenActionElements(tempContainer);
 		removeWechatUnsupportedElements(tempContainer);
 		preserveCodeSpacing(tempContainer);
 		return tempContainer.innerHTML;
