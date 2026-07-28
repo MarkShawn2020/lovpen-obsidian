@@ -6,11 +6,13 @@ interface TocHeading {
 
 export type TocRenderMode = 'text' | 'link';
 export type TocMarkerStyle = 'bullet' | 'number';
+export type HeadingNumberStyle = 'decimal' | 'decimal-leading-zero' | 'chinese' | 'chinese-chapter';
 export type PreviewRenderPluginId =
 	'code-block-scale' |
 	'cover' |
 	'image-manager' |
 	'hide-first-heading' |
+	'heading-numbering' |
 	'toc' |
 	'link-footnotes';
 
@@ -30,6 +32,11 @@ export interface ImageManagementOptions {
 	enableCaption?: boolean;
 }
 
+export interface HeadingNumberOptions {
+	style?: HeadingNumberStyle;
+	level?: number;
+}
+
 export interface PreviewRenderPluginSetting {
 	id: PreviewRenderPluginId;
 	enabled: boolean;
@@ -41,10 +48,13 @@ export interface PreviewRenderPluginSettings {
 	scaleCodeBlockInImage?: boolean;
 	showCoverInArticle?: boolean;
 	hideFirstHeading?: boolean;
+	enableHeadingNumber?: boolean;
 	enableToc?: boolean;
 	enableLinkFootnotes?: boolean;
 	enableImageCaption?: boolean;
 	coverImageUrl?: string;
+	headingNumberStyle?: HeadingNumberStyle;
+	headingNumberLevel?: number;
 	tocRenderMode?: TocRenderMode;
 	tocMarkerStyle?: TocMarkerStyle;
 	tocMinLevel?: number;
@@ -58,8 +68,9 @@ export const DEFAULT_PREVIEW_RENDER_PLUGINS: PreviewRenderPluginSetting[] = [
 	{id: 'cover', enabled: true, order: 1},
 	{id: 'image-manager', enabled: true, order: 2},
 	{id: 'hide-first-heading', enabled: false, order: 3},
-	{id: 'toc', enabled: false, order: 4},
-	{id: 'link-footnotes', enabled: true, order: 5},
+	{id: 'heading-numbering', enabled: false, order: 4},
+	{id: 'toc', enabled: false, order: 5},
+	{id: 'link-footnotes', enabled: true, order: 6},
 ];
 
 const previewRenderPluginIds = new Set<PreviewRenderPluginId>(
@@ -92,6 +103,22 @@ const normalizeLinkFootnotesOptions = (options: LinkFootnotesOptions = {}) => ({
 const normalizeImageManagementOptions = (options: ImageManagementOptions = {}) => ({
 	enableCaption: options.enableCaption !== false
 });
+
+const normalizeHeadingNumberOptions = (options: HeadingNumberOptions = {}): Required<HeadingNumberOptions> => {
+	const styles = new Set<HeadingNumberStyle>([
+		'decimal',
+		'decimal-leading-zero',
+		'chinese',
+		'chinese-chapter'
+	]);
+
+	return {
+		style: styles.has(options.style as HeadingNumberStyle)
+			? options.style as HeadingNumberStyle
+			: 'decimal',
+		level: normalizeHeadingLevel(options.level, 2)
+	};
+};
 
 const getHeadingSelector = (minLevel: number, maxLevel: number): string =>
 	Array.from({length: maxLevel - minLevel + 1}, (_, index) => `h${minLevel + index}`).join(', ');
@@ -275,6 +302,57 @@ export const applyHideFirstHeading = (html: string): string => {
 
 	const article = (container.querySelector('#article-section') || container.querySelector('.lovpen') || container) as HTMLElement;
 	article.querySelector('h1')?.remove();
+	return container.innerHTML;
+};
+
+const toChineseNumber = (value: number): string => {
+	const digits = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+	if (value < 10) return digits[value];
+	if (value < 20) return `十${value === 10 ? '' : digits[value - 10]}`;
+	if (value < 100) {
+		const ones = value % 10;
+		return `${digits[Math.floor(value / 10)]}十${ones === 0 ? '' : digits[ones]}`;
+	}
+	if (value < 1000) {
+		const remainder = value % 100;
+		const hundreds = `${digits[Math.floor(value / 100)]}百`;
+		if (remainder === 0) return hundreds;
+		if (remainder < 10) return `${hundreds}零${digits[remainder]}`;
+		if (remainder < 20) return `${hundreds}一${toChineseNumber(remainder)}`;
+		return `${hundreds}${toChineseNumber(remainder)}`;
+	}
+	return String(value);
+};
+
+const formatHeadingNumber = (index: number, style: HeadingNumberStyle): string => {
+	const value = index + 1;
+	if (style === 'decimal-leading-zero') return String(value).padStart(2, '0');
+	if (style === 'chinese') return `${toChineseNumber(value)}、`;
+	if (style === 'chinese-chapter') return `第${toChineseNumber(value)}章`;
+	return `${value}.`;
+};
+
+export const applyHeadingNumbering = (html: string, options?: HeadingNumberOptions): string => {
+	const headingOptions = normalizeHeadingNumberOptions(options);
+	const parser = new DOMParser();
+	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
+	const container = doc.body.firstElementChild as HTMLElement | null;
+	if (!container) return html;
+
+	const article = (container.querySelector('#article-section') || container.querySelector('.lovpen') || container) as HTMLElement;
+	article.querySelectorAll('[data-lovpen-heading-number="true"]').forEach((number) => number.remove());
+
+	Array.from(article.querySelectorAll<HTMLHeadingElement>(`h${headingOptions.level}`))
+		.filter((heading) => !heading.closest('.lovpen-toc') && getHeadingText(heading).length > 0)
+		.forEach((heading, index) => {
+			const content = heading.querySelector('.content') || heading;
+			const number = doc.createElement('span');
+			number.className = 'lovpen-heading-number';
+			number.setAttribute('data-lovpen-heading-number', 'true');
+			number.textContent = `${formatHeadingNumber(index, headingOptions.style)}\u00a0`;
+			content.insertBefore(number, content.firstChild);
+		});
+
 	return container.innerHTML;
 };
 
@@ -524,6 +602,12 @@ export const applyPreviewRenderPlugins = (
 		}
 		if (plugin.id === 'hide-first-heading') {
 			return applyHideFirstHeading(processedHtml);
+		}
+		if (plugin.id === 'heading-numbering') {
+			return applyHeadingNumbering(processedHtml, {
+				style: settings.headingNumberStyle,
+				level: settings.headingNumberLevel
+			});
 		}
 		if (plugin.id === 'toc') {
 			return applyGeneratedToc(processedHtml, {

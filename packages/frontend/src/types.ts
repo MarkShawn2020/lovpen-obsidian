@@ -1,6 +1,6 @@
 // 导入全局API类型定义
 import './types/global';
-import type {PreviewRenderPluginSetting} from '@lovpen/shared';
+import type {HeadingNumberStyle, PreviewRenderPluginSetting} from '@lovpen/shared';
 
 export type {LovpenReactAPI} from './types/global';
 
@@ -114,6 +114,9 @@ export interface ViteReactSettings {
 	toolbarPosition?: 'left' | 'right'; // 工具栏位置
 	scaleCodeBlockInImage?: boolean; // 复制为图片时是否缩放溢出的代码块
 	hideFirstHeading?: boolean; // 是否隐藏一级标题
+	enableHeadingNumber?: boolean; // 是否为章节标题自动编号
+	headingNumberStyle?: HeadingNumberStyle; // 章节标题编号样式
+	headingNumberLevel?: number; // 应用编号的标题级别
 	showCoverInArticle?: boolean; // 封面（若有）是否显示在文章开头
 	enableLinkFootnotes?: boolean; // 是否将超链接转换为尾注
 	enableImageCaption?: boolean; // 是否使用图片 alt 生成 caption

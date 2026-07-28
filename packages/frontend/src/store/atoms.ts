@@ -69,6 +69,9 @@ export const defaultSettings: ViteReactSettings = {
 	// Other settings
 	scaleCodeBlockInImage: true,
 	hideFirstHeading: false,
+	enableHeadingNumber: false,
+	headingNumberStyle: 'decimal',
+	headingNumberLevel: 2,
 	showCoverInArticle: true,
 	enableLinkFootnotes: true,
 	enableImageCaption: true,

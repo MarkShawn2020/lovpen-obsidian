@@ -1,5 +1,5 @@
 import {wxKeyInfo} from './weixin-api';
-import type {PreviewRenderPluginSetting} from '@lovpen/shared';
+import type {HeadingNumberStyle, PreviewRenderPluginSetting} from '@lovpen/shared';
 
 
 import {logger} from "../shared/src/logger";
@@ -64,6 +64,10 @@ interface SettingsData {
 	// ===== 标题设置 =====
 	/** 是否启用标题编号 */
 	enableHeadingNumber?: boolean;
+	/** 标题编号样式 */
+	headingNumberStyle?: HeadingNumberStyle;
+	/** 应用编号的标题级别 */
+	headingNumberLevel?: number;
 	/** 是否启用标题分隔符自动换行 */
 	enableHeadingDelimiterBreak?: boolean;
 	/** 是否生成文章目录 */
@@ -188,7 +192,9 @@ export class NMPSettings implements SettingsData {
 	themeColor: string = '#5B7083';
 	enableThemeColor: boolean = false;
 	distributionConfig: DistributionConfig | null = null;
-	enableHeadingNumber: boolean = true;
+	enableHeadingNumber: boolean = false;
+	headingNumberStyle: HeadingNumberStyle = 'decimal';
+	headingNumberLevel: number = 2;
 	enableHeadingDelimiterBreak: boolean = true;
 	enableToc: boolean = false;
 	previewRenderPlugins?: PreviewRenderPluginSetting[];

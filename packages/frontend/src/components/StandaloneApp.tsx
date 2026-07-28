@@ -277,6 +277,16 @@ const sanitizeProjectSettings = (settings?: Partial<ViteReactSettings>): Partial
 	if (typeof settings.useCustomCss === 'boolean') safeSettings.useCustomCss = settings.useCustomCss;
 	if (typeof settings.scaleCodeBlockInImage === 'boolean') safeSettings.scaleCodeBlockInImage = settings.scaleCodeBlockInImage;
 	if (typeof settings.hideFirstHeading === 'boolean') safeSettings.hideFirstHeading = settings.hideFirstHeading;
+	if (typeof settings.enableHeadingNumber === 'boolean') safeSettings.enableHeadingNumber = settings.enableHeadingNumber;
+	if (
+		settings.headingNumberStyle === 'decimal' ||
+		settings.headingNumberStyle === 'decimal-leading-zero' ||
+		settings.headingNumberStyle === 'chinese' ||
+		settings.headingNumberStyle === 'chinese-chapter'
+	) {
+		safeSettings.headingNumberStyle = settings.headingNumberStyle;
+	}
+	if (typeof settings.headingNumberLevel === 'number') safeSettings.headingNumberLevel = settings.headingNumberLevel;
 	if (typeof settings.showCoverInArticle === 'boolean') safeSettings.showCoverInArticle = settings.showCoverInArticle;
 	if (typeof settings.enableLinkFootnotes === 'boolean') safeSettings.enableLinkFootnotes = settings.enableLinkFootnotes;
 	if (typeof settings.enableImageCaption === 'boolean') safeSettings.enableImageCaption = settings.enableImageCaption;
@@ -305,6 +315,9 @@ const pickProjectSettings = (settings: ViteReactSettings): Partial<ViteReactSett
 		useCustomCss: settings.useCustomCss,
 		scaleCodeBlockInImage: settings.scaleCodeBlockInImage,
 		hideFirstHeading: settings.hideFirstHeading,
+		enableHeadingNumber: settings.enableHeadingNumber,
+		headingNumberStyle: settings.headingNumberStyle,
+		headingNumberLevel: settings.headingNumberLevel,
 		showCoverInArticle: settings.showCoverInArticle,
 		enableLinkFootnotes: settings.enableLinkFootnotes,
 		enableImageCaption: settings.enableImageCaption,

@@ -20,10 +20,11 @@ import {
 	applyCodeBlockScale,
 	findScreenshotElement,
 	normalizePreviewRenderPlugins,
+	type HeadingNumberStyle,
 	type PreviewRenderPluginId,
 	type PreviewRenderPluginSetting
 } from "@lovpen/shared";
-import {ArrowDown, ArrowUp, Bot, ChevronDown, ChevronRight, Cloud, Eye, FileText, Heading1, Image, ImagePlus, Link2, ListTree, MoreHorizontal, Palette, Plug, User, X} from "lucide-react";
+import {ArrowDown, ArrowUp, Bot, ChevronDown, ChevronRight, Cloud, Eye, FileText, Heading1, Image, ImagePlus, Link2, ListOrdered, ListTree, MoreHorizontal, Palette, Plug, User, X} from "lucide-react";
 import packageJson from "../../package.json";
 
 import {logger} from "../../../shared/src/logger";
@@ -66,6 +67,13 @@ const tocTitlePresetOptions = [
 	'快速导航'
 ];
 
+const headingNumberStyleOptions: {value: HeadingNumberStyle; label: string; example: string}[] = [
+	{value: 'decimal', label: '数字', example: '1. 章节标题'},
+	{value: 'decimal-leading-zero', label: '两位数字', example: '01 章节标题'},
+	{value: 'chinese', label: '中文数字', example: '一、章节标题'},
+	{value: 'chinese-chapter', label: '章节格式', example: '第一章 章节标题'},
+];
+
 const previewRenderPluginMeta: Record<PreviewRenderPluginId, {
 	label: string;
 	description: string;
@@ -95,6 +103,12 @@ const previewRenderPluginMeta: Record<PreviewRenderPluginId, {
 		description: '渲染时移除首个 H1',
 		icon: Heading1,
 		color: '#8B7CB8'
+	},
+	'heading-numbering': {
+		label: '章节标题编号',
+		description: '为章节标题自动添加序号',
+		icon: ListOrdered,
+		color: '#C17B52'
 	},
 	toc: {
 		label: '生成 TOC',
@@ -209,12 +223,15 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 			scaleCodeBlockInImage: atomSettings.scaleCodeBlockInImage ?? settings.scaleCodeBlockInImage,
 			showCoverInArticle: atomSettings.showCoverInArticle ?? settings.showCoverInArticle,
 			hideFirstHeading: atomSettings.hideFirstHeading ?? settings.hideFirstHeading,
+			enableHeadingNumber: atomSettings.enableHeadingNumber ?? settings.enableHeadingNumber,
 			enableToc: atomSettings.enableToc ?? settings.enableToc,
 			enableLinkFootnotes: atomSettings.enableLinkFootnotes ?? settings.enableLinkFootnotes,
 		}
 	);
 	const previewCodeBlockScaleEnabled = previewRenderPlugins.find((plugin) => plugin.id === 'code-block-scale')?.enabled ?? true;
 	const tocEnabled = previewRenderPlugins.find((plugin) => plugin.id === 'toc')?.enabled ?? false;
+	const headingNumberStyle = atomSettings.headingNumberStyle ?? settings.headingNumberStyle ?? 'decimal';
+	const headingNumberLevel = clampNumber(atomSettings.headingNumberLevel ?? settings.headingNumberLevel ?? 2, 1, 6);
 	const tocRenderMode = atomSettings.tocRenderMode ?? settings.tocRenderMode ?? 'link';
 	const tocMarkerStyle = atomSettings.tocMarkerStyle ?? settings.tocMarkerStyle ?? 'bullet';
 	const tocMinLevel = atomSettings.tocMinLevel ?? settings.tocMinLevel ?? 2;
@@ -434,6 +451,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		scaleCodeBlockInImage: plugins.find((plugin) => plugin.id === 'code-block-scale')?.enabled ?? true,
 		showCoverInArticle: plugins.find((plugin) => plugin.id === 'cover')?.enabled ?? true,
 		hideFirstHeading: plugins.find((plugin) => plugin.id === 'hide-first-heading')?.enabled ?? false,
+		enableHeadingNumber: plugins.find((plugin) => plugin.id === 'heading-numbering')?.enabled ?? false,
 		enableToc: plugins.find((plugin) => plugin.id === 'toc')?.enabled ?? false,
 		enableLinkFootnotes: plugins.find((plugin) => plugin.id === 'link-footnotes')?.enabled ?? true,
 	});
@@ -588,7 +606,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 											const isFirst = index === 0;
 											const isLast = index === previewRenderPlugins.length - 1;
 											const expanded = expandedPreviewPluginIds.includes(plugin.id);
-											const hasDetails = plugin.id === 'image-manager' || plugin.id === 'toc' || plugin.id === 'link-footnotes';
+											const hasDetails = plugin.id === 'image-manager' || plugin.id === 'heading-numbering' || plugin.id === 'toc' || plugin.id === 'link-footnotes';
 										return (
 											<div key={plugin.id} className="rounded-md border border-[#E8E6DC] bg-white">
 												<div className="flex items-center gap-2 p-2">
@@ -738,6 +756,49 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 																</select>
 															</div>
 														</div>
+													</div>
+												)}
+												{plugin.id === 'heading-numbering' && plugin.enabled && expanded && (
+													<div className="space-y-3 border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
+														<div className="grid grid-cols-[72px_1fr] items-start gap-2">
+															<span className="pt-2 text-xs text-[#87867F]">编号样式</span>
+															<div className="grid grid-cols-2 gap-1">
+																{headingNumberStyleOptions.map((option) => {
+																	const active = headingNumberStyle === option.value;
+																	return (
+																		<button
+																			key={option.value}
+																			type="button"
+																			aria-pressed={active}
+																			onClick={() => handlePreviewSettingChange({headingNumberStyle: option.value}, true)}
+																			className={`rounded-md border px-2 py-1.5 text-left transition-colors ${
+																				active
+																					? 'border-[#D97757] bg-white text-[#181818] shadow-sm'
+																					: 'border-[#E8E6DC] bg-white text-[#87867F] hover:border-[#D97757] hover:text-[#181818]'
+																			}`}
+																		>
+																			<span className="block text-xs font-medium">{option.label}</span>
+																			<span className="mt-0.5 block truncate text-[10px]">{option.example}</span>
+																		</button>
+																	);
+																})}
+															</div>
+														</div>
+														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+															<span className="text-xs text-[#87867F]">应用于</span>
+															<select
+																value={headingNumberLevel}
+																onChange={(event) => handlePreviewSettingChange({headingNumberLevel: Number(event.target.value)}, true)}
+																className="h-7 w-full rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
+															>
+																{tocLevelOptions.map((level) => (
+																	<option key={level} value={level}>H{level} 标题</option>
+																))}
+															</select>
+														</div>
+														<p className="text-[11px] leading-relaxed text-[#87867F]">
+															只调整最终排版，不修改 Markdown 原文。
+														</p>
 													</div>
 												)}
 												{plugin.id === 'image-manager' && plugin.enabled && expanded && (
