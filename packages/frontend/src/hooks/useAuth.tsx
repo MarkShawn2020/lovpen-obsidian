@@ -1,4 +1,4 @@
-import React, {createContext, useCallback, useContext, useEffect, useMemo, useState} from 'react';
+import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import type {Session, User} from '@supabase/supabase-js';
 import {useAtom} from 'jotai';
 import {supabase} from '../integrations/supabase/client';
@@ -29,6 +29,7 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+const SESSION_REFRESH_WINDOW_SECONDS = 10 * 60;
 
 const getAuthRedirectUrl = (mode?: string) => {
 	const url = new URL('/auth', window.location.origin);
@@ -45,9 +46,16 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 	const [profile, setProfile] = useState<Profile | null>(null);
 	const [isActualAdmin, setIsActualAdmin] = useState(false);
 	const [isLoading, setIsLoading] = useState(true);
+	const mountedRef = useRef(false);
+	const profileLoadIdRef = useRef(0);
 
-	const loadUserData = useCallback(async (currentUser: User | null) => {
+	const isCurrentProfileLoad = useCallback((loadId?: number) =>
+		mountedRef.current && (loadId === undefined || profileLoadIdRef.current === loadId),
+	[]);
+
+	const loadUserData = useCallback(async (currentUser: User | null, loadId?: number) => {
 		if (!currentUser) {
+			if (!isCurrentProfileLoad(loadId)) return;
 			setProfile(null);
 			setIsActualAdmin(false);
 			return;
@@ -62,6 +70,7 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 		if (profileError) {
 			console.warn('[useAuth] Failed to load profile:', profileError.message);
 		}
+		if (!isCurrentProfileLoad(loadId)) return;
 		setProfile(profileData || null);
 
 		const {data: roleData, error: roleError} = await supabase
@@ -74,48 +83,112 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 		if (roleError) {
 			console.warn('[useAuth] Failed to load role:', roleError.message);
 		}
+		if (!isCurrentProfileLoad(loadId)) return;
 		setIsActualAdmin(Boolean(roleData));
+	}, [isCurrentProfileLoad]);
+
+	const applyAuthSession = useCallback((nextSession: Session | null) => {
+		const nextUser = nextSession?.user || null;
+		setSession(nextSession);
+		setUser(nextUser);
+		if (nextUser) setGuestMode(false);
+
+		const loadId = profileLoadIdRef.current + 1;
+		profileLoadIdRef.current = loadId;
+
+		if (!nextUser) {
+			loadUserData(null);
+			setIsLoading(false);
+			return;
+		}
+
+		window.setTimeout(() => {
+			loadUserData(nextUser, loadId).finally(() => {
+				if (mountedRef.current && profileLoadIdRef.current === loadId) setIsLoading(false);
+			});
+		}, 0);
+	}, [loadUserData, setGuestMode]);
+
+	const shouldRefreshSession = useCallback((currentSession: Session | null) => {
+		if (!currentSession?.refresh_token || !currentSession.expires_at) return false;
+		return currentSession.expires_at - Math.floor(Date.now() / 1000) <= SESSION_REFRESH_WINDOW_SECONDS;
+	}, []);
+
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
 	}, []);
 
 	useEffect(() => {
 		let mounted = true;
-
 		supabase.auth.getSession()
-			.then(async ({data}) => {
+			.then(({data}) => {
 				if (!mounted) return;
-				const nextSession = data.session;
-				setSession(nextSession);
-				setUser(nextSession?.user || null);
-				await loadUserData(nextSession?.user || null);
+				applyAuthSession(data.session);
 			})
 			.catch((error) => {
+				if (!mounted) return;
 				console.warn('[useAuth] Failed to load session:', error instanceof Error ? error.message : error);
 				setSession(null);
 				setUser(null);
 				setProfile(null);
 				setIsActualAdmin(false);
-			})
-			.finally(() => {
-				if (mounted) setIsLoading(false);
+				setIsLoading(false);
 			});
 
 		const {data: {subscription}} = supabase.auth.onAuthStateChange((_event, nextSession) => {
-			setSession(nextSession);
-			setUser(nextSession?.user || null);
-			if (nextSession?.user) setGuestMode(false);
-			loadUserData(nextSession?.user || null).finally(() => {
-				setIsLoading(false);
-			});
+			if (mounted) applyAuthSession(nextSession);
 		});
 
 		return () => {
 			mounted = false;
 			subscription.unsubscribe();
 		};
-	}, [loadUserData, setGuestMode]);
+	}, [applyAuthSession]);
+
+	useEffect(() => {
+		let mounted = true;
+
+		const refreshVisibleSession = () => {
+			if (document.visibilityState !== 'visible') return;
+
+			supabase.auth.getSession()
+				.then(async ({data}) => {
+					if (!mounted) return;
+					const currentSession = data.session;
+					if (!shouldRefreshSession(currentSession)) {
+						applyAuthSession(currentSession);
+						return;
+					}
+
+					const {data: refreshedData, error} = await supabase.auth.refreshSession();
+					if (error) {
+						console.warn('[useAuth] Failed to refresh session:', error.message);
+						return;
+					}
+					if (mounted) applyAuthSession(refreshedData.session);
+				})
+				.catch((error) => {
+					console.warn('[useAuth] Failed to sync session:', error instanceof Error ? error.message : error);
+				});
+		};
+
+		window.addEventListener('focus', refreshVisibleSession);
+		document.addEventListener('visibilitychange', refreshVisibleSession);
+
+		return () => {
+			mounted = false;
+			window.removeEventListener('focus', refreshVisibleSession);
+			document.removeEventListener('visibilitychange', refreshVisibleSession);
+		};
+	}, [applyAuthSession, shouldRefreshSession]);
 
 	const refreshProfile = useCallback(async () => {
-		await loadUserData(user);
+		const loadId = profileLoadIdRef.current + 1;
+		profileLoadIdRef.current = loadId;
+		await loadUserData(user, loadId);
 	}, [loadUserData, user]);
 
 	const signUp = useCallback(async (email: string, password: string, displayName?: string) => {
