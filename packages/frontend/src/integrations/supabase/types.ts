@@ -39,10 +39,10 @@ export type Database = {
 				};
 				Relationships: [];
 			};
-				user_roles: {
-					Row: {
-						created_at: string;
-						id: string;
+			user_roles: {
+				Row: {
+					created_at: string;
+					id: string;
 					role: Database['public']['Enums']['app_role'];
 					user_id: string;
 				};
@@ -57,49 +57,118 @@ export type Database = {
 					id?: string;
 					role?: Database['public']['Enums']['app_role'];
 					user_id?: string;
-					};
-					Relationships: [];
 				};
-				lovpen_projects: {
-					Row: {
-						article_info: Json;
-						created_at: string;
-						id: string;
-						markdown: string;
-						personal_info: Json;
-						settings: Json;
-						title: string;
-						updated_at: string;
-						user_id: string;
-						version: number;
-					};
-					Insert: {
-						article_info?: Json;
-						created_at?: string;
-						id?: string;
-						markdown?: string;
-						personal_info?: Json;
-						settings?: Json;
-						title: string;
-						updated_at?: string;
-						user_id: string;
-						version?: number;
-					};
-					Update: {
-						article_info?: Json;
-						created_at?: string;
-						id?: string;
-						markdown?: string;
-						personal_info?: Json;
-						settings?: Json;
-						title?: string;
-						updated_at?: string;
-						user_id?: string;
-						version?: number;
-					};
-					Relationships: [];
-				};
+				Relationships: [];
 			};
+			lovpen_projects: {
+				Row: {
+					article_info: Json;
+					created_at: string;
+					id: string;
+					markdown: string;
+					personal_info: Json;
+					settings: Json;
+					title: string;
+					updated_at: string;
+					user_id: string;
+					version: number;
+				};
+				Insert: {
+					article_info?: Json;
+					created_at?: string;
+					id?: string;
+					markdown?: string;
+					personal_info?: Json;
+					settings?: Json;
+					title: string;
+					updated_at?: string;
+					user_id: string;
+					version?: number;
+				};
+				Update: {
+					article_info?: Json;
+					created_at?: string;
+					id?: string;
+					markdown?: string;
+					personal_info?: Json;
+					settings?: Json;
+					title?: string;
+					updated_at?: string;
+					user_id?: string;
+					version?: number;
+				};
+				Relationships: [];
+			};
+			user_credits: {
+				Row: {
+					balance: number;
+					created_at: string;
+					id: string;
+					total_bonus: number;
+					total_purchased: number;
+					total_spent: number;
+					updated_at: string;
+					user_id: string;
+				};
+				Insert: {
+					balance?: number;
+					created_at?: string;
+					id?: string;
+					total_bonus?: number;
+					total_purchased?: number;
+					total_spent?: number;
+					updated_at?: string;
+					user_id: string;
+				};
+				Update: {
+					balance?: number;
+					created_at?: string;
+					id?: string;
+					total_bonus?: number;
+					total_purchased?: number;
+					total_spent?: number;
+					updated_at?: string;
+					user_id?: string;
+				};
+				Relationships: [];
+			};
+			credit_transactions: {
+				Row: {
+					amount: number;
+					balance_after: number;
+					created_at: string;
+					description: string | null;
+					id: string;
+					metadata: Json;
+					reference_id: string | null;
+					type: Database['public']['Enums']['credit_transaction_type'];
+					user_id: string;
+				};
+				Insert: {
+					amount: number;
+					balance_after: number;
+					created_at?: string;
+					description?: string | null;
+					id?: string;
+					metadata?: Json;
+					reference_id?: string | null;
+					type: Database['public']['Enums']['credit_transaction_type'];
+					user_id: string;
+				};
+				Update: {
+					amount?: number;
+					balance_after?: number;
+					created_at?: string;
+					description?: string | null;
+					id?: string;
+					metadata?: Json;
+					reference_id?: string | null;
+					type?: Database['public']['Enums']['credit_transaction_type'];
+					user_id?: string;
+				};
+				Relationships: [];
+			};
+		};
 		Views: {
 			[_ in never]: never;
 		};
@@ -111,9 +180,23 @@ export type Database = {
 				};
 				Returns: boolean;
 			};
+			create_lovpen_project_with_quota: {
+				Args: {
+					_id: string;
+					_title: string;
+					_markdown?: string;
+					_settings?: Json;
+					_personal_info?: Json;
+					_article_info?: Json;
+					_created_at?: string;
+					_updated_at?: string;
+				};
+				Returns: Database['public']['Tables']['lovpen_projects']['Row'];
+			};
 		};
 		Enums: {
 			app_role: 'admin' | 'user';
+			credit_transaction_type: 'purchase' | 'bonus' | 'spend' | 'refund' | 'admin_adjust';
 		};
 		CompositeTypes: {
 			[_ in never]: never;
