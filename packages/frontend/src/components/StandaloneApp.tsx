@@ -6,7 +6,7 @@ import {LovpenReactBridge} from './LovpenReactBridge';
 import {AvatarPreview} from './ui/AvatarPreview';
 import {LovpenLogo} from './ui/LovpenLogo';
 import {defaultArticleInfo, defaultPersonalInfo, defaultSettings} from '../store/atoms';
-import type {ArticleInfoData, PersonalInfo, ViteReactSettings} from '../types';
+import type {ArticleInfoData, PersistentFile, PersonalInfo, ViteReactSettings} from '../types';
 import {webAdapter} from '../adapters/web-adapter';
 import {useAuth} from '../hooks/useAuth';
 import {supabase} from '../integrations/supabase/client';
@@ -25,7 +25,15 @@ import {
 	saveUploadedImages,
 	uploadToQiniu
 } from '../services/qiniuUpload';
-import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileText, FolderOpen, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
+import {
+	composePdfMarkdown,
+	convertPdfFile,
+	getPdfImportProgressPercent,
+	getPdfImportProgressText,
+	materializePdfAssetUrls
+} from '../services/pdfImport';
+import type {PdfImportProgress, PersistedPdfVisualPage} from '../services/pdfImport';
+import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileSearch, FileText, FolderOpen, LoaderCircle, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -36,6 +44,13 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle
 } from './ui/alert-dialog';
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle
+} from './ui/dialog';
 import {defaultCloudStorageSettings} from '../types';
 import packageJson from '../../package.json';
 
@@ -81,6 +96,15 @@ interface StandaloneProject {
 	createdAt: string;
 	updatedAt: string;
 	lovstudioSyncedAt?: string;
+	sourceDocument?: StandalonePdfSourceDocument;
+}
+
+interface StandalonePdfSourceDocument {
+	type: 'pdf';
+	originalFile: PersistentFile;
+	visualPages: PersistedPdfVisualPage[];
+	pageCount: number;
+	importedAt: string;
 }
 
 type LovstudioProjectRow = Tables<'lovpen_projects'>;
@@ -227,6 +251,67 @@ const writeArticleInfo = (info: ArticleInfoData) => {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+const normalizePersistentFile = (value: unknown): PersistentFile | null => {
+	if (!isRecord(value)) return null;
+	if (
+		typeof value.id !== 'string' ||
+		typeof value.name !== 'string' ||
+		typeof value.path !== 'string' ||
+		typeof value.type !== 'string' ||
+		typeof value.size !== 'number' ||
+		typeof value.createdAt !== 'string' ||
+		typeof value.lastUsed !== 'string'
+	) return null;
+
+	return {
+		id: value.id,
+		name: value.name,
+		path: value.path,
+		type: value.type,
+		size: value.size,
+		createdAt: value.createdAt,
+		lastUsed: value.lastUsed
+	};
+};
+
+const normalizePdfSourceDocument = (value: unknown): StandalonePdfSourceDocument | undefined => {
+	if (!isRecord(value) || value.type !== 'pdf') return undefined;
+	const originalFile = normalizePersistentFile(value.originalFile);
+	if (!originalFile) return undefined;
+
+	const visualPages = Array.isArray(value.visualPages)
+		? value.visualPages.flatMap<PersistedPdfVisualPage>((page) => {
+			if (!isRecord(page)) return [];
+			const file = normalizePersistentFile(page.file);
+			if (
+				!file ||
+				typeof page.pageNumber !== 'number' ||
+				typeof page.width !== 'number' ||
+				typeof page.height !== 'number'
+			) return [];
+			return [{
+				pageNumber: page.pageNumber,
+				file,
+				width: page.width,
+				height: page.height
+			}];
+		})
+		: [];
+
+	return {
+		type: 'pdf',
+		originalFile,
+		visualPages,
+		pageCount: typeof value.pageCount === 'number' ? value.pageCount : visualPages.length,
+		importedAt: typeof value.importedAt === 'string' ? value.importedAt : originalFile.createdAt
+	};
+};
+
+const getPdfSourceFiles = (sourceDocument?: StandalonePdfSourceDocument): PersistentFile[] =>
+	sourceDocument
+		? [sourceDocument.originalFile, ...sourceDocument.visualPages.map((page) => page.file)]
+		: [];
 
 const toJsonRecord = (value: unknown): Json =>
 	isRecord(value) ? value as Json : {};
@@ -403,13 +488,15 @@ const createStandaloneProject = ({
 	markdown = BLANK_DOCUMENT_MARKDOWN,
 	settings = {},
 	personalInfo = defaultPersonalInfo,
-	articleInfo = defaultArticleInfo
+	articleInfo = defaultArticleInfo,
+	sourceDocument
 }: {
 	title?: string;
 	markdown?: string;
 	settings?: Partial<ViteReactSettings>;
 	personalInfo?: PersonalInfo;
 	articleInfo?: ArticleInfoData;
+	sourceDocument?: StandalonePdfSourceDocument;
 }): StandaloneProject => {
 	const now = new Date().toISOString();
 	return {
@@ -425,6 +512,7 @@ const createStandaloneProject = ({
 			...defaultArticleInfo,
 			...articleInfo
 		},
+		sourceDocument,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -454,7 +542,8 @@ const normalizeProject = (value: unknown): StandaloneProject | null => {
 		} as ArticleInfoData,
 		createdAt: typeof value.createdAt === 'string' ? value.createdAt : now,
 		updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : now,
-		lovstudioSyncedAt: typeof value.lovstudioSyncedAt === 'string' ? value.lovstudioSyncedAt : undefined
+		lovstudioSyncedAt: typeof value.lovstudioSyncedAt === 'string' ? value.lovstudioSyncedAt : undefined,
+		sourceDocument: normalizePdfSourceDocument(value.sourceDocument)
 	};
 };
 
@@ -558,7 +647,10 @@ const mergeProjectsByUpdatedAt = (
 	for (const remoteProject of remoteProjects) {
 		const localProject = projectMap.get(remoteProject.id);
 		if (!localProject || getTimestamp(remoteProject.updatedAt) >= getTimestamp(localProject.updatedAt)) {
-			projectMap.set(remoteProject.id, remoteProject);
+			projectMap.set(remoteProject.id, {
+				...remoteProject,
+				sourceDocument: localProject?.sourceDocument
+			});
 			continue;
 		}
 		projectMap.set(remoteProject.id, {
@@ -622,6 +714,9 @@ export const StandaloneApp: React.FC = () => {
 	const [creditBalance, setCreditBalance] = useState<number | null>(null);
 	const [cloudProjectCount, setCloudProjectCount] = useState<number | null>(null);
 	const [isDraggingDocument, setIsDraggingDocument] = useState(false);
+	const [pdfImportProgress, setPdfImportProgress] = useState<PdfImportProgress | null>(null);
+	const [sourceFileUrls, setSourceFileUrls] = useState<Record<string, string>>({});
+	const [isSourcePdfOpen, setIsSourcePdfOpen] = useState(false);
 	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [cloudConfigPromptOpen, setCloudConfigPromptOpen] = useState(false);
@@ -640,6 +735,7 @@ export const StandaloneApp: React.FC = () => {
 	const isProjectListResizingRef = useRef(false);
 	const blankProjectCreateLockRef = useRef(false);
 	const projectCreateLockRef = useRef(false);
+	const pdfImportLockRef = useRef(false);
 	const documentDragDepthRef = useRef(0);
 	const loadedLovstudioUserRef = useRef<string | null>(null);
 	const syncInFlightRef = useRef(false);
@@ -648,6 +744,10 @@ export const StandaloneApp: React.FC = () => {
 		() => projects.find((project) => project.id === activeProjectId) || projects[0],
 		[activeProjectId, projects]
 	);
+	const activeSourceDocument = activeProject?.sourceDocument;
+	const originalPdfUrl = activeSourceDocument
+		? sourceFileUrls[activeSourceDocument.originalFile.id]
+		: undefined;
 	const {user, profile, isGuest, isLoading: authLoading, signOut} = useAuth();
 	const freeArticleCountBasis = user ? cloudProjectCount ?? projects.length : projects.length;
 	const remainingFreeArticles = Math.max(0, FREE_ARTICLE_LIMIT - freeArticleCountBasis);
@@ -769,6 +869,29 @@ export const StandaloneApp: React.FC = () => {
 	useEffect(() => {
 		localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
 	}, [activeProjectId]);
+
+	useEffect(() => {
+		let disposed = false;
+		setSourceFileUrls({});
+		setIsSourcePdfOpen(false);
+		if (!activeSourceDocument) return () => {
+			disposed = true;
+		};
+
+		const sourceFiles = getPdfSourceFiles(activeSourceDocument);
+		void Promise.all(sourceFiles.map(async (file) => [
+			file.id,
+			await persistentStorageService.getFileUrl(file)
+		] as const)).then((entries) => {
+			if (!disposed) setSourceFileUrls(Object.fromEntries(entries));
+		}).catch((error) => {
+			console.error('读取 PDF 原文件失败:', error);
+		});
+
+		return () => {
+			disposed = true;
+		};
+	}, [activeProjectId, activeSourceDocument]);
 
 	useEffect(() => {
 		const now = new Date().toISOString();
@@ -1084,13 +1207,17 @@ export const StandaloneApp: React.FC = () => {
 
 		const savedProject = data ? projectFromLovstudioRow(data as LovstudioProjectRow) : null;
 		if (!savedProject) throw new Error('Lovstudio 新建文档失败');
-		return savedProject;
+		return {
+			...savedProject,
+			sourceDocument: project.sourceDocument
+		};
 	}, [user]);
 
 	const createProject = useCallback(async (projectInput?: {
 		title?: string;
 		markdown?: string;
 		settings?: Partial<ViteReactSettings>;
+		sourceDocument?: StandalonePdfSourceDocument;
 	}): Promise<StandaloneProject | null> => {
 		if (projectCreateLockRef.current) return null;
 
@@ -1106,7 +1233,8 @@ export const StandaloneApp: React.FC = () => {
 					...(projectInput?.settings || {})
 				},
 				personalInfo,
-				articleInfo: defaultArticleInfo
+				articleInfo: defaultArticleInfo,
+				sourceDocument: projectInput?.sourceDocument
 			});
 
 			if (!user && projectsRef.current.length >= FREE_ARTICLE_LIMIT) {
@@ -1156,8 +1284,77 @@ export const StandaloneApp: React.FC = () => {
 	}, [createProject, currentDocumentTitle]);
 
 	const openDocumentFile = useCallback(async (file: File) => {
-		if (!/\.(md|markdown)$/i.test(file.name)) {
-			new webAdapter.Notice('请选择 Markdown 文档（.md 或 .markdown）');
+		const isMarkdownFile = /\.(md|markdown)$/i.test(file.name);
+		const isPdfFile = /\.pdf$/i.test(file.name);
+		if (!isMarkdownFile && !isPdfFile) {
+			new webAdapter.Notice('请选择 Markdown 或 PDF 文档');
+			return;
+		}
+
+		if (isPdfFile) {
+			if (pdfImportLockRef.current) return;
+			pdfImportLockRef.current = true;
+			const persistedFiles: PersistentFile[] = [];
+
+			try {
+				setPdfImportProgress({stage: 'loading', currentPage: 0, totalPages: 0});
+				const result = await convertPdfFile(file, setPdfImportProgress);
+				setPdfImportProgress({
+					stage: 'storing',
+					currentPage: result.pageCount,
+					totalPages: result.pageCount
+				});
+
+				const sourcePdf = file.type === 'application/pdf'
+					? file
+					: new File([file], file.name, {type: 'application/pdf'});
+				const originalFile = await persistentStorageService.saveProjectFile(sourcePdf);
+				persistedFiles.push(originalFile);
+				const visualPages: PersistedPdfVisualPage[] = [];
+				for (const page of result.visualPages) {
+					const storedFile = await persistentStorageService.saveProjectFile(page.file);
+					persistedFiles.push(storedFile);
+					visualPages.push({
+						pageNumber: page.pageNumber,
+						file: storedFile,
+						width: page.width,
+						height: page.height
+					});
+				}
+				const fileTitle = file.name.replace(/\.pdf$/i, '') || 'PDF 文档';
+				const sourceDocument: StandalonePdfSourceDocument = {
+					type: 'pdf',
+					originalFile,
+					visualPages,
+					pageCount: result.pageCount,
+					importedAt: new Date().toISOString()
+				};
+				const project = await createProject({
+					title: fileTitle,
+					markdown: composePdfMarkdown(result.markdown, fileTitle, visualPages),
+					sourceDocument
+				});
+				if (!project) {
+					await Promise.all(persistedFiles.map((storedFile) =>
+						persistentStorageService.deleteProjectFile(storedFile)
+					));
+					return;
+				}
+
+				new webAdapter.Notice(`PDF 已转为 Markdown: ${file.name}`);
+			} catch (error) {
+				try {
+					await Promise.all(persistedFiles.map((storedFile) =>
+						persistentStorageService.deleteProjectFile(storedFile)
+					));
+				} catch (cleanupError) {
+					console.error('清理 PDF 导入文件失败:', cleanupError);
+				}
+				new webAdapter.Notice(error instanceof Error ? error.message : 'PDF 转换失败');
+			} finally {
+				pdfImportLockRef.current = false;
+				setPdfImportProgress(null);
+			}
 			return;
 		}
 
@@ -1284,8 +1481,15 @@ export const StandaloneApp: React.FC = () => {
 		}
 
 		const projectIndex = projects.findIndex((project) => project.id === projectId);
+		const projectToDelete = projects[projectIndex];
 		const nextProjects = projects.filter((project) => project.id !== projectId);
 		setProjects(nextProjects);
+		const sourceFiles = getPdfSourceFiles(projectToDelete?.sourceDocument);
+		if (sourceFiles.length > 0) {
+			void Promise.all(sourceFiles.map((file) =>
+				persistentStorageService.deleteProjectFile(file)
+			)).catch((error) => console.error('删除 PDF 原文件失败:', error));
+		}
 
 		if (projectId === activeProjectId) {
 			openProject(nextProjects[Math.min(projectIndex, nextProjects.length - 1)] || nextProjects[0]);
@@ -1693,9 +1897,13 @@ export const StandaloneApp: React.FC = () => {
 		};
 	}, [applyTemplateKit, updateSettings, uploadDataUrl]);
 
+	const renderMarkdown = useMemo(
+		() => materializePdfAssetUrls(markdown, sourceFileUrls),
+		[markdown, sourceFileUrls]
+	);
 	const articleHTML = useMemo(
-		() => renderStandaloneArticle(markdown, settings, articleInfo, personalInfo),
-		[articleInfo, markdown, personalInfo, settings]
+		() => renderStandaloneArticle(renderMarkdown, settings, articleInfo, personalInfo),
+		[articleInfo, personalInfo, renderMarkdown, settings]
 	);
 
 	const cssContent = useMemo(() => composeStandaloneCSS(settings), [settings]);
@@ -1823,7 +2031,7 @@ export const StandaloneApp: React.FC = () => {
 			}
 			: settings,
 	[previewThemeTemplate, settings]);
-	const themePreviewMarkdown = markdown.trim() ? markdown : STANDALONE_SAMPLE_MARKDOWN;
+	const themePreviewMarkdown = renderMarkdown.trim() ? renderMarkdown : STANDALONE_SAMPLE_MARKDOWN;
 	const themePreviewSrcDoc = useMemo(() =>
 		previewThemeTemplate
 			? createDocumentTemplatePreviewSrcDoc(
@@ -1885,21 +2093,49 @@ export const StandaloneApp: React.FC = () => {
 
 	return (
 		<>
-		<AlertDialog open={cloudConfigPromptOpen} onOpenChange={setCloudConfigPromptOpen}>
-			<AlertDialogContent>
-				<AlertDialogHeader>
-					<AlertDialogTitle>需要先配置图床</AlertDialogTitle>
-					<AlertDialogDescription>
-						粘贴图片需要将图片上传到你的图床后插入链接。当前未启用七牛云存储。
-						前往「云存储」配置 4 个字段（约 1 分钟）后，即可粘贴图片自动上传。
-					</AlertDialogDescription>
-				</AlertDialogHeader>
-				<AlertDialogFooter>
-					<AlertDialogCancel>稍后</AlertDialogCancel>
-					<AlertDialogAction onClick={goConfigureCloudStorage}>去配置</AlertDialogAction>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+			<Dialog open={isSourcePdfOpen} onOpenChange={setIsSourcePdfOpen}>
+				<DialogContent className="h-[min(90vh,900px)] max-w-[min(94vw,1200px)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden border-[#D8D2C4] bg-[#FDFCF9] p-0">
+					<DialogHeader className="border-b border-[#E8E3D8] bg-[#F7F4EE] px-5 py-4 pr-12">
+						<DialogTitle className="truncate text-[#26231F]">
+							{activeSourceDocument?.originalFile.name || '原始 PDF'}
+						</DialogTitle>
+						<DialogDescription className="text-[#7A7469]">
+							原文件 · {activeSourceDocument?.pageCount || 0} 页
+						</DialogDescription>
+					</DialogHeader>
+					<div className="min-h-0 bg-[#E9E6DF]">
+						{originalPdfUrl ? (
+							<iframe
+								title="PDF 原文件"
+								src={`${originalPdfUrl}#view=FitH`}
+								className="h-full w-full border-0"
+							/>
+						) : (
+							<div className="grid h-full place-items-center text-sm text-[#7A7469]">
+								<div className="flex items-center gap-2">
+									<LoaderCircle size={16} className="animate-spin" />
+									正在读取原文件
+								</div>
+							</div>
+						)}
+					</div>
+				</DialogContent>
+			</Dialog>
+			<AlertDialog open={cloudConfigPromptOpen} onOpenChange={setCloudConfigPromptOpen}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>需要先配置图床</AlertDialogTitle>
+						<AlertDialogDescription>
+							粘贴图片需要将图片上传到你的图床后插入链接。当前未启用七牛云存储。
+							前往「云存储」配置 4 个字段（约 1 分钟）后，即可粘贴图片自动上传。
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>稍后</AlertDialogCancel>
+						<AlertDialogAction onClick={goConfigureCloudStorage}>去配置</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<div
 				className="relative h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4"
 				onDragEnter={handleDocumentDragEnter}
@@ -1910,7 +2146,7 @@ export const StandaloneApp: React.FC = () => {
 				<input
 					ref={openDocumentInputRef}
 					type="file"
-					accept=".md,.markdown,text/markdown"
+					accept=".md,.markdown,.pdf,text/markdown,application/pdf"
 					className="hidden"
 					onChange={(event) => {
 						const [file] = Array.from(event.currentTarget.files || []);
@@ -1918,14 +2154,32 @@ export const StandaloneApp: React.FC = () => {
 						event.currentTarget.value = '';
 					}}
 				/>
-				{isDraggingDocument ? (
+				{pdfImportProgress ? (
+					<div className="absolute inset-2 z-[110] grid place-items-center rounded-lg border border-[#D8D2C4] bg-[#FDFCF9]/98 sm:inset-3 lg:inset-4">
+						<div className="flex w-full max-w-sm flex-col items-center px-6 text-center">
+							<div className="grid h-12 w-12 place-items-center rounded-full bg-[#F1E3DC] text-[#B9654C]">
+								<LoaderCircle size={22} strokeWidth={1.8} className="animate-spin" />
+							</div>
+							<div className="mt-3 text-base font-semibold text-[#26231F]">正在转换 PDF</div>
+							<div className="mt-1 text-sm text-[#7A7469]">{getPdfImportProgressText(pdfImportProgress)}</div>
+							<div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-[#E8E3D8]">
+								<div
+									className="h-full rounded-full bg-[#CC785C] transition-[width] duration-200"
+									style={{
+										width: `${getPdfImportProgressPercent(pdfImportProgress)}%`
+									}}
+								/>
+							</div>
+						</div>
+					</div>
+				) : isDraggingDocument ? (
 					<div className="pointer-events-none absolute inset-2 z-[100] grid place-items-center rounded-lg border-2 border-dashed border-[#CC785C] bg-[#FDFCF9]/95 sm:inset-3 lg:inset-4">
 						<div className="flex max-w-sm flex-col items-center px-6 text-center">
 							<div className="grid h-12 w-12 place-items-center rounded-full bg-[#F1E3DC] text-[#B9654C]">
 								<Upload size={22} strokeWidth={1.8} />
 							</div>
 							<div className="mt-3 text-base font-semibold text-[#26231F]">拖放以打开文档</div>
-							<div className="mt-1 text-sm text-[#7A7469]">支持 .md 和 .markdown 文件</div>
+							<div className="mt-1 text-sm text-[#7A7469]">支持 Markdown 和 PDF 文件</div>
 						</div>
 					</div>
 				) : null}
@@ -1977,11 +2231,12 @@ export const StandaloneApp: React.FC = () => {
 									</button>
 									<button
 										type="button"
-										className="flex h-9 w-full items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-left text-sm font-medium text-[#4F4B45] transition-colors hover:bg-[#F2F0EA]"
+										disabled={Boolean(pdfImportProgress)}
+										className="flex h-9 w-full items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-left text-sm font-medium text-[#4F4B45] transition-colors hover:bg-[#F2F0EA] disabled:cursor-wait disabled:bg-[#F2F0EA] disabled:text-[#8A8175]"
 										onClick={() => openDocumentInputRef.current?.click()}
 									>
 										<FolderOpen size={15} strokeWidth={1.8} />
-										<span>打开文档</span>
+										<span>{pdfImportProgress ? '正在转换 PDF' : '打开文档'}</span>
 									</button>
 									<button
 										type="button"
@@ -2032,10 +2287,20 @@ export const StandaloneApp: React.FC = () => {
 											</div>
 											<div className="mt-1 flex items-center gap-2 text-[11px] text-[#7A7469]">
 												<span>{formatProjectTime(project.updatedAt)}</span>
+												{project.sourceDocument?.type === 'pdf' ? (
+													<span
+														title="原 PDF 与图表保存在本机"
+														className="rounded bg-[#F1E3DC] px-1.5 py-0.5 font-medium text-[#9A5D49]"
+													>
+														PDF
+													</span>
+												) : null}
 												{user ? (
-													<span className={`inline-flex items-center gap-1 ${isSynced ? 'text-[#5E7C5A]' : 'text-[#9A7358]'}`}>
-														<Cloud size={12} strokeWidth={1.8} />
-														{isSynced ? '已同步' : '待同步'}
+															<span className={`inline-flex items-center gap-1 ${isSynced ? 'text-[#5E7C5A]' : 'text-[#9A7358]'}`}>
+																<Cloud size={12} strokeWidth={1.8} />
+																{isSynced
+																	? project.sourceDocument ? '正文已同步' : '已同步'
+																	: '待同步'}
 													</span>
 												) : null}
 											</div>
@@ -2374,7 +2639,7 @@ export const StandaloneApp: React.FC = () => {
 						) : (
 								<>
 										<aside className="flex min-w-0 flex-col border-b border-[#D8D2C4] bg-[#F9F9F7] lg:border-b-0 lg:border-r">
-											<div className="flex h-12 items-center border-b border-[#E8E6DC] px-4">
+											<div className="flex h-12 items-center gap-2 border-b border-[#E8E6DC] px-4">
 												<input
 													type="text"
 													aria-label="文档标题"
@@ -2382,7 +2647,7 @@ export const StandaloneApp: React.FC = () => {
 													onChange={(event) => setDocumentTitleDraft(event.target.value)}
 													onBlur={() => commitDocumentTitle(documentTitleDraft)}
 													onKeyDown={(event) => {
-														if (event.key === 'Enter') {
+														if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
 															event.currentTarget.blur();
 														}
 														if (event.key === 'Escape') {
@@ -2392,6 +2657,16 @@ export const StandaloneApp: React.FC = () => {
 													}}
 													className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[#181818] outline-none hover:border-[#E1DED4] hover:bg-white focus:border-[#CC785C] focus:bg-white"
 												/>
+												{activeSourceDocument ? (
+													<button
+														type="button"
+														className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-xs font-medium text-[#5F594F] hover:border-[#CC785C] hover:text-[#A75C45]"
+														onClick={() => setIsSourcePdfOpen(true)}
+													>
+														<FileSearch size={14} strokeWidth={1.8} />
+														<span>原 PDF</span>
+													</button>
+												) : null}
 											</div>
 									<textarea
 										value={markdown}

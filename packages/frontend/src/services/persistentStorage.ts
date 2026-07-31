@@ -131,6 +131,46 @@ export class PersistentStorageService {
 		}
 	}
 
+	async saveProjectFile(file: File, customName?: string): Promise<PersistentFile> {
+		const id = this.generateId();
+		const name = (customName || file.name).replace(/[\\/]/g, '-');
+		const fileName = `lovpen-source-files/${id}-${name}`;
+
+		await this.ensureDirectoryExists('lovpen-source-files');
+		const arrayBuffer = await file.arrayBuffer();
+		const uint8Array = new Uint8Array(arrayBuffer);
+
+		if (this.obsidianVault?.adapter?.writeBinary) {
+			await this.obsidianVault.adapter.writeBinary(fileName, arrayBuffer);
+		} else if (this.obsidianVault?.adapter?.write) {
+			await this.obsidianVault.adapter.write(fileName, uint8Array);
+		} else {
+			await this.writeWebFile(fileName, uint8Array);
+		}
+
+		return {
+			id,
+			name,
+			path: fileName,
+			type: file.type || 'application/octet-stream',
+			size: file.size,
+			createdAt: new Date().toISOString(),
+			lastUsed: new Date().toISOString()
+		};
+	}
+
+	async deleteProjectFile(file: PersistentFile): Promise<void> {
+		if (this.obsidianVault?.adapter?.remove) {
+			await this.obsidianVault.adapter.remove(file.path);
+		} else {
+			await this.deleteWebFile(file.path);
+		}
+
+		const cachedUrl = this.urlCache.get(file.path);
+		if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+		this.urlCache.delete(file.path);
+	}
+
 	async saveFileFromUrl(url: string, name: string, type: string): Promise<PersistentFile> {
 		const id = this.generateId();
 		const fileName = `lovpen-files/${id}-${name}`;
