@@ -9,6 +9,8 @@ export interface CopyOption {
 	icon: string;
 }
 
+const EXPORT_OPTION_IDS = new Set(['pdf', 'arxiv']);
+
 interface CopySplitButtonProps {
 	onCopy: (option: CopyOption) => void;
 	currentOption?: CopyOption;
@@ -54,6 +56,12 @@ export const COPY_OPTIONS: CopyOption[] = [
 		description: '导出为 PDF 文件',
 		icon: '📑',
 	},
+	{
+		id: 'arxiv',
+		name: 'arXiv',
+		description: '导出单个 PDF，便于提交到 arXiv',
+		icon: '🔬',
+	},
 ];
 
 export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
@@ -68,6 +76,8 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 		console.log('🎯 [CopySplitButton] Main button clicked, selectedOption:', selectedOption);
 		onCopy(selectedOption);
 	};
+
+	const isExportOption = EXPORT_OPTION_IDS.has(selectedOption.id);
 
 	const handleValueChange = (value: string) => {
 		console.log('🎯 [CopySplitButton] Dropdown value changed to:', value);
@@ -86,13 +96,13 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 				onClick={handleMainClick}
 				size="sm"
 				className={`${iconOnly ? 'w-8 px-0' : ''} rounded-r-none border-r-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 transition-all hover:bg-[#D97757] hover:text-white hover:scale-105 hover:shadow-md hover:border-[#D97757] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50 focus:ring-offset-2`}
-				title={selectedOption.id === 'pdf' ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
+				title={isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
 			>
 				<span className={iconOnly ? '' : 'mr-1.5'}>{selectedOption.icon}</span>
 				{iconOnly ? (
-					<span className="sr-only">{selectedOption.id === 'pdf' ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
+					<span className="sr-only">{isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
 				) : (
-					selectedOption.id === 'pdf' ? '导出' : '复制'
+					isExportOption ? '导出' : '复制'
 				)}
 			</Button>
 

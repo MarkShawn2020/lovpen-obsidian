@@ -2041,7 +2041,7 @@ export const StandaloneApp: React.FC = () => {
 			: '',
 	[articleInfo, personalInfo, previewThemeTemplate, themePreviewMarkdown, themePreviewSettings]);
 	const copyArticle = useCallback(async (mode?: string) => {
-		if (mode === 'pdf') {
+		if (mode === 'pdf' || mode === 'arxiv') {
 			window.print();
 			return;
 		}

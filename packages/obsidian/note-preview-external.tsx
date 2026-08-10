@@ -489,7 +489,8 @@ export class NotePreviewExternal extends ItemView implements MDRendererCallback 
 				break;
 
 			case 'pdf':
-				// PDF 导出 - 直接对当前预览视图调用打印
+			case 'arxiv':
+				// PDF 与 arXiv 导出 - 直接对当前预览视图调用打印
 				window.print();
 				break;
 

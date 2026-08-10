@@ -3,7 +3,7 @@
 	"name": "Lovpen",
 	"version": "0.25.6",
 	"minAppVersion": "1.4.5",
-	"description": "All-in-one content distribution platform for Obsidian. Publish content to WeChat, Zhihu, XiaoHongShu, Twitter and more, with perfect format preservation and rich customization options.",
+	"description": "All-in-one content distribution platform for Obsidian. Publish content to WeChat, Zhihu, XiaoHongShu, Twitter, arXiv and more, with perfect format preservation and rich customization options.",
 	"author": "Mark Shawn",
 	"authorUrl": "https://github.com/markshawn2020",
 	"isDesktopOnly": false

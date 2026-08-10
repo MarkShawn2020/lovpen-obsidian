@@ -307,5 +307,29 @@ export class LovpenSettingTab extends PluginSettingTab {
 				});
 			});
 
+		// arXiv 平台配置
+		const arxivConfig = distributionConfig[PlatformType.ARXIV] || {};
+		const arxivAuthSection = containerEl.createDiv({cls: "platform-auth-section"});
+		arxivAuthSection.createEl("h3", {text: "arXiv"});
+		arxivAuthSection.createEl("p", {
+			text: "导出单个 PDF，便于提交到 arXiv。",
+			cls: "setting-item-description"
+		});
+
+		new Setting(arxivAuthSection)
+			.setName("启用 arXiv 分发")
+			.addToggle(toggle => {
+				toggle.setValue(arxivConfig.enabled || false);
+				toggle.onChange(async (value) => {
+					if (!distributionConfig[PlatformType.ARXIV]) {
+						distributionConfig[PlatformType.ARXIV] = {};
+					}
+					distributionConfig[PlatformType.ARXIV].enabled = value;
+					this.settings.distributionConfig = distributionConfig;
+					await this.plugin.saveSettings();
+					logger.info("已更新 arXiv 分发设置");
+				});
+			});
+
 	}
 }

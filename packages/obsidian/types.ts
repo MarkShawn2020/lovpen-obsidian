@@ -7,5 +7,6 @@ export enum PlatformType {
 	ZHIHU = 'zhihu',         // 知乎
 	XIAOHONGSHU = 'xhs',     // 小红书
 	TWITTER = 'twitter',     // 推特
+	ARXIV = 'arxiv',         // arXiv
 	CUSTOM = 'custom'        // 自定义平台
 }

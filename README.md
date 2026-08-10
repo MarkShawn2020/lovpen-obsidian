@@ -9,7 +9,7 @@
 
 <p align="center">
   <strong>Format once, publish everywhere</strong><br>
-  <sub>WeChat · Zhihu · XiaoHongShu · Twitter</sub>
+  <sub>WeChat · Zhihu · XiaoHongShu · Twitter · arXiv</sub>
 </p>
 
 <p align="center">
@@ -104,6 +104,12 @@ pnpm build
 
 1. Create app at [Twitter Developer Portal](https://developer.twitter.com)
 2. Generate all tokens and add to settings
+</details>
+
+<details>
+<summary><b>arXiv</b></summary>
+
+Export a single PDF from the copy menu, then submit it through arXiv.
 </details>
 
 ## Configuration
