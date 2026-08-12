@@ -3,6 +3,7 @@ import {MarkdownView, requestUrl, TAbstractFile, TFile} from "obsidian";
 import {NMPSettings} from "../settings";
 
 import {logger} from "../../shared/src/logger";
+import {stripMarkdownImageAttributes} from "../../shared/src/markdown";
 import {MarkdownPlugin as UnifiedMarkdownPlugin} from "../shared/plugin/markdown-plugin";
 
 declare module 'obsidian' {
@@ -237,7 +238,7 @@ export class LocalFile extends UnifiedMarkdownPlugin {
 		}
 
 		const content = await this.getFileContent(file, header, block);
-		const body = await this.marked.parse(content);
+		const body = await this.marked.parse(stripMarkdownImageAttributes(content));
 		this.callback.updateElementByID(id, body);
 	}
 

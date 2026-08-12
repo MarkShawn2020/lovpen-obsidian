@@ -7,6 +7,7 @@ import {initializePluginSystem} from "../shared/plugin/plugin-registry";
 import {FootnoteRenderer} from "./footnote";
 
 import {logger} from "../../shared/src/logger";
+import {stripMarkdownImageAttributes} from "../../shared/src/markdown";
 
 import {IMarkdownPlugin} from "../shared/plugin/types";
 
@@ -148,10 +149,10 @@ export class MarkedParser {
 		await this.prepare();
 
 		// 预处理 Markdown 内容，处理脚注定义
-		let processedContent = content;
+		let processedContent = stripMarkdownImageAttributes(content);
 		const footnoteRenderer = this.getExtensions().find(ext => ext.getName() === 'FootnoteRenderer') as FootnoteRenderer | undefined;
 		if (footnoteRenderer && 'preprocessText' in footnoteRenderer) {
-			processedContent = (footnoteRenderer as any).preprocessText(content);
+			processedContent = (footnoteRenderer as any).preprocessText(processedContent);
 		}
 
 		// 解析处理后的内容

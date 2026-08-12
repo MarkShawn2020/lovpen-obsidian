@@ -5,7 +5,7 @@ import themesData from '../../../assets/themes.json';
 import highlightsData from '../../../assets/highlights.json';
 import templateKitsData from '../../../assets/template-kits.json';
 import InlineCSS from '../../../obsidian/inline-css';
-import {LOVPEN_FINAL_RENDER_CSS, applyPreviewRenderPlugins} from '@lovpen/shared';
+import {LOVPEN_FINAL_RENDER_CSS, applyPreviewRenderPlugins, stripMarkdownImageAttributes} from '@lovpen/shared';
 import type {Template} from '@lovpen/shared';
 import type {ArticleInfoData, PersonalInfo, ViteReactSettings} from '../types';
 
@@ -118,7 +118,7 @@ Handlebars.registerHelper('or', (...args) => args.slice(0, -1).some(Boolean));
 
 Handlebars.registerHelper('markdown', (content: unknown) => {
 	if (!content || typeof content !== 'string') return '';
-	const html = marked.parse(content, {
+	const html = marked.parse(stripMarkdownImageAttributes(content), {
 		async: false,
 		breaks: true,
 		gfm: true,
@@ -226,7 +226,7 @@ export const renderStandaloneArticle = (
 	personalInfo: PersonalInfo
 ): string => {
 	const {body, meta} = parseFrontMatter(markdown);
-	const rendered = marked.parse(body, {
+	const rendered = marked.parse(stripMarkdownImageAttributes(body), {
 		async: false,
 		breaks: true,
 		gfm: true,

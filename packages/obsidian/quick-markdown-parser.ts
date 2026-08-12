@@ -1,4 +1,5 @@
 import { marked } from 'marked';
+import {stripMarkdownImageAttributes} from '../shared/src/markdown';
 
 /**
  * 快速Markdown解析器
@@ -57,13 +58,14 @@ export class QuickMarkdownParser {
      */
     parse(markdown: string): string {
         try {
-            const result = marked(markdown, { renderer: this.renderer });
+            const normalizedMarkdown = stripMarkdownImageAttributes(markdown);
+            const result = marked(normalizedMarkdown, { renderer: this.renderer });
             // marked可能返回Promise<string>或string，我们需要确保返回string
             if (typeof result === 'string') {
                 return result;
             }
             // 如果是Promise，使用同步版本
-            return (marked as any).parseInline(markdown, { renderer: this.renderer }) || '';
+            return (marked as any).parseInline(normalizedMarkdown, { renderer: this.renderer }) || '';
         } catch (error) {
             console.error('快速解析Markdown失败:', error);
             return `<div class="error">解析失败</div>`;
