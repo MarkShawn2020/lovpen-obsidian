@@ -6,84 +6,78 @@ on:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version to release (e.g., 1.0.0)'
+      tag:
+        description: 'Existing tag to release (e.g. v0.25.7)'
         required: true
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
-    
+
     steps:
-      - name: Checkout code
+      - name: Checkout release tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
           run_install: false
 
-      - name: Get pnpm store directory
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: pnpm
+
+      - name: Resolve release tag
+        id: release
         shell: bash
         run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v3
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
+          TAG="${{ inputs.tag || github.ref_name }}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must match vX.Y.Z: $TAG"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Install dependencies
-        run: |
-          # 尝试使用 frozen-lockfile，如果失败则重新生成
-          pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
-          # 确保 workspace 依赖被正确链接
-          pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Get version from tag or input
-        id: get_version
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "version=${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-            echo "tag=v${{ github.event.inputs.version }}" >> $GITHUB_OUTPUT
-          else
-            echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-            echo "tag=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Sync workflow dispatch version
-        if: github.event_name == 'workflow_dispatch'
+      - name: Verify tag commit and version sources
         env:
-          RELEASE_VERSION: ${{ steps.get_version.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
+          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
           node <<'NODE'
-          const {readFileSync, writeFileSync} = require('fs');
+          const {readFileSync} = require('fs');
           const version = process.env.RELEASE_VERSION;
           const files = [
             'package.json',
             'manifest.json',
-            'packages/obsidian/manifest.json',
             'packages/obsidian/package.json',
+            'packages/obsidian/manifest.json',
             'packages/frontend/package.json',
           ];
-          for (const file of files) {
+          const mismatches = files.filter((file) => {
             const json = JSON.parse(readFileSync(file, 'utf8'));
-            json.version = version;
-            writeFileSync(file, JSON.stringify(json, null, '\t') + '\n');
+            return json.version !== version;
+          });
+          if (mismatches.length > 0) {
+            console.error(`Version mismatch for ${version}: ${mismatches.join(', ')}`);
+            process.exit(1);
           }
           NODE
 
@@ -98,74 +92,56 @@ jobs:
 
       - name: Prepare release files
         run: |
-          # 创建完整插件包，直接复制 dist 目录内容
-          mkdir -p lovpen
-          cp -r packages/obsidian/dist/* lovpen/
-
-          # 创建压缩包（固定文件名，便于 curl 安装）
-          mkdir -p release-files
+          mkdir -p lovpen release-files
+          cp -R packages/obsidian/dist/. lovpen/
           zip -r release-files/obsidian-lovpen.zip lovpen/
-
-          # BRAT 直接读取这些 release assets
           cp packages/obsidian/dist/main.js release-files/main.js
           cp packages/obsidian/dist/manifest.json release-files/manifest.json
           cp packages/obsidian/dist/styles.css release-files/styles.css
-
-          # 插件设置页下载的主题/模板资源包
           (cd packages/obsidian/dist/assets && zip -r "$GITHUB_WORKSPACE/release-files/assets.zip" .)
 
-      - name: Generate changelog
+      - name: Extract changelog
         id: changelog
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
         run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
-          CHANGELOG=""
-          if [ -f CHANGELOG.md ]; then
-            CHANGELOG=$(awk -v ver="[$VERSION]" '
-              /^## / {
-                if (found) exit
-                if (index($0, ver) > 0) { found=1; next }
-              }
-              found { print }
-            ' CHANGELOG.md)
+          NOTES=$(awk -v ver="$RELEASE_VERSION" '
+            /^## / {
+              if (found) exit
+              if (index($0, "[" ver "]") > 0 || $2 == ver) { found=1; next }
+            }
+            found { print }
+          ' CHANGELOG.md)
+          if [ -z "${NOTES//[[:space:]]/}" ]; then
+            echo "::error::CHANGELOG.md has no entry for $RELEASE_VERSION"
+            exit 1
           fi
-          if [ -z "$CHANGELOG" ]; then
-            PREV_TAG=$(git describe --tags --abbrev=0 HEAD~1 2>/dev/null || echo "")
-            if [ -z "$PREV_TAG" ]; then
-              CHANGELOG="Initial release"
-            else
-              CHANGELOG=$(git log --pretty=format:"- %s" $PREV_TAG..HEAD | head -20)
-            fi
-          fi
-          echo "changelog<<CHANGELOG_EOF" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG" >> $GITHUB_OUTPUT
-          echo "CHANGELOG_EOF" >> $GITHUB_OUTPUT
+          {
+            echo 'notes<<CHANGELOG_EOF'
+            echo "$NOTES"
+            echo 'CHANGELOG_EOF'
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Create Release
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.get_version.outputs.tag }}
-          name: Release ${{ steps.get_version.outputs.version }}
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: Release ${{ steps.release.outputs.version }}
           body: |
             ## 更新内容
-            
-            ${{ steps.changelog.outputs.changelog }}
-            
+
+            ${{ steps.changelog.outputs.notes }}
+
             ## 安装方法
 
             ### 方法一：一键安装（推荐）
             1. 下载 `obsidian-lovpen.zip` 完整插件包
             2. 解压到你的 Obsidian 仓库的 `.obsidian/plugins/` 目录下
             3. 在 Obsidian 设置中启用 LovPen 插件
-            
+
             ### 方法二：BRAT 插件安装
             在 BRAT 插件中添加仓库地址：`markshawn2020/lovpen-obsidian`
-            
-            ## 主要特性
-            - 🚀 一键将 Obsidian 笔记发布到微信公众号、知乎、小红书、Twitter
-            - 🎨 30+ 精美主题，完美保持格式
-            - 💻 专业代码高亮和行号显示
-            - 🔗 智能链接处理，针对微信公众号优化
-            - 📝 模板系统，自定义内容渲染
           files: |
             release-files/main.js
             release-files/manifest.json
