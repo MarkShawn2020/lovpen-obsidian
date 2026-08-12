@@ -150,14 +150,6 @@ ul {
   line-height: 1.5;
 }
 
-.lovpen-toc-level-3 {
-  padding-left: 1em;
-}
-
-.lovpen-toc-level-4 {
-  padding-left: 2em;
-}
-
 .note-svg-icon {
   min-width: 24px;
   height: 24px;

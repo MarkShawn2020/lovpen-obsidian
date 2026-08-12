@@ -24,6 +24,14 @@ export interface GeneratedTocOptions {
 	title?: string;
 }
 
+interface NormalizedTocOptions {
+	renderMode: TocRenderMode;
+	markerStyle: TocMarkerStyle;
+	minLevel: number;
+	maxLevel: number;
+	title: string;
+}
+
 export interface LinkFootnotesOptions {
 	skipInternalAnchors?: boolean;
 }
@@ -82,7 +90,7 @@ const normalizeHeadingLevel = (level: number | undefined, defaultLevel: number):
 	return Math.min(6, Math.max(1, Math.round(level as number)));
 };
 
-const normalizeTocOptions = (options: GeneratedTocOptions = {}) => {
+const normalizeTocOptions = (options: GeneratedTocOptions = {}): NormalizedTocOptions => {
 	const minLevel = normalizeHeadingLevel(options.minLevel, 2);
 	const maxLevel = normalizeHeadingLevel(options.maxLevel, 4);
 	return {
@@ -232,6 +240,33 @@ const ensureHeadingId = (heading: HTMLHeadingElement, index: number, usedIds: Se
 	return nextId;
 };
 
+interface TocListStackItem {
+	level: number;
+	item: HTMLLIElement;
+}
+
+const createTocList = (doc: Document, markerStyle: TocMarkerStyle): HTMLElement => {
+	const list = doc.createElement(markerStyle === 'number' ? 'ol' : 'ul');
+	list.className = `lovpen-toc-list lovpen-toc-list-${markerStyle}`;
+	return list;
+};
+
+const getNestedTocList = (
+	doc: Document,
+	item: HTMLLIElement,
+	markerStyle: TocMarkerStyle
+): HTMLElement => {
+	const existingList = Array.from(item.children).find((child) =>
+		child.classList.contains('lovpen-toc-list')
+	) as HTMLElement | undefined;
+
+	if (existingList) return existingList;
+
+	const nestedList = createTocList(doc, markerStyle);
+	item.appendChild(nestedList);
+	return nestedList;
+};
+
 export const applyGeneratedToc = (html: string, options?: GeneratedTocOptions): string => {
 	const tocOptions = normalizeTocOptions(options);
 	const parser = new DOMParser();
@@ -265,10 +300,17 @@ export const applyGeneratedToc = (html: string, options?: GeneratedTocOptions): 
 	title.textContent = tocOptions.title;
 	toc.appendChild(title);
 
-	const list = doc.createElement(tocOptions.markerStyle === 'number' ? 'ol' : 'ul');
-	list.className = `lovpen-toc-list lovpen-toc-list-${tocOptions.markerStyle}`;
+	const list = createTocList(doc, tocOptions.markerStyle);
+	const stack: TocListStackItem[] = [];
 
 	headings.forEach((heading, index) => {
+		while (stack.length > 0 && stack[stack.length - 1].level >= heading.level) {
+			stack.pop();
+		}
+
+		const targetList = stack.length > 0
+			? getNestedTocList(doc, stack[stack.length - 1].item, tocOptions.markerStyle)
+			: list;
 		const item = doc.createElement('li');
 		item.className = `lovpen-toc-item lovpen-toc-level-${heading.level}`;
 
@@ -285,7 +327,8 @@ export const applyGeneratedToc = (html: string, options?: GeneratedTocOptions): 
 			item.appendChild(text);
 		}
 
-		list.appendChild(item);
+		targetList.appendChild(item);
+		stack.push({level: heading.level, item});
 	});
 
 	toc.appendChild(list);
