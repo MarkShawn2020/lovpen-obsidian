@@ -399,6 +399,14 @@ export const applyHeadingNumbering = (html: string, options?: HeadingNumberOptio
 	return container.innerHTML;
 };
 
+const getReusableCoverImageUrl = (value: unknown): string | undefined => {
+	if (typeof value !== 'string') return undefined;
+
+	const url = value.trim();
+	if (!url || url.startsWith('blob:')) return undefined;
+	return url;
+};
+
 const getStoredCoverImageUrl = (): string | undefined => {
 	try {
 		if (typeof localStorage === 'undefined') return undefined;
@@ -408,7 +416,7 @@ const getStoredCoverImageUrl = (): string | undefined => {
 
 		const parsed = JSON.parse(coverData);
 		const cover = parsed?.covers?.[0];
-		return typeof cover?.imageUrl === 'string' && cover.imageUrl ? cover.imageUrl : undefined;
+		return getReusableCoverImageUrl(cover?.imageUrl) || getReusableCoverImageUrl(cover?.originalImageUrl);
 	} catch {
 		return undefined;
 	}
@@ -416,7 +424,6 @@ const getStoredCoverImageUrl = (): string | undefined => {
 
 export const applyCoverImage = (html: string, imageUrl?: string): string => {
 	const coverImageUrl = imageUrl || getStoredCoverImageUrl();
-	if (!coverImageUrl) return html;
 
 	const parser = new DOMParser();
 	const doc = parser.parseFromString(`<div>${html}</div>`, 'text/html');
@@ -425,6 +432,7 @@ export const applyCoverImage = (html: string, imageUrl?: string): string => {
 
 	const article = (container.querySelector('#article-section') || container.querySelector('.lovpen') || container) as HTMLElement;
 	article.querySelectorAll('[data-lovpen-cover="true"]').forEach((cover) => cover.remove());
+	if (!coverImageUrl) return container.innerHTML;
 
 	const paragraph = doc.createElement('p');
 	paragraph.setAttribute('data-lovpen-cover', 'true');
