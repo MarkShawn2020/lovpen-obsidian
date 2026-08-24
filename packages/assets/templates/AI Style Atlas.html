@@ -1,0 +1,191 @@
+<main class="style-atlas">
+	<header class="atlas-hero">
+		<p class="atlas-kicker">AI STYLE TOOLBOX · 42 ENTRIES</p>
+		<h1>{{articleTitle}}</h1>
+		{{#if description}}<p class="atlas-deck">{{description}}</p>{{/if}}
+		<p class="atlas-meta">{{author}} · ART / DESIGN / FILM / WRITING</p>
+	</header>
+
+	<nav class="atlas-drawers" aria-label="六个风格抽屉">
+		<span>01 秩序与克制</span><span>02 装饰与冲击</span><span>03 情绪与变形</span>
+		<span>04 传统与材质</span><span>05 电影与未来</span><span>06 文字与声音</span>
+	</nav>
+
+	<article class="atlas-content">
+		{{{content}}}
+	</article>
+
+	<footer class="atlas-footer">
+		<p>名字不是答案，而是一组可以继续拆解、组合和验证的创作坐标。</p>
+	</footer>
+</main>
+
+<style>
+	.style-atlas {
+		--atlas-ink: #25231f;
+		--atlas-muted: #746f65;
+		--atlas-paper: #f5f0e6;
+		--atlas-card: #fffdf8;
+		--atlas-red: #c94f3d;
+		--atlas-blue: #315f9d;
+		max-width: 760px;
+		margin: 0 auto;
+		padding: 24px;
+		box-sizing: border-box;
+		background: var(--atlas-paper);
+		color: var(--atlas-ink);
+		font-family: "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+		font-size: 16px;
+		line-height: 1.82;
+	}
+
+	.atlas-hero {
+		padding: 28px 24px 24px;
+		border: 1px solid var(--atlas-ink);
+		background: var(--atlas-card);
+		box-shadow: 7px 7px 0 var(--atlas-red);
+	}
+
+	.atlas-kicker,
+	.atlas-meta {
+		margin: 0;
+		font: 700 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+		letter-spacing: .12em;
+		color: var(--atlas-red);
+	}
+
+	.atlas-hero h1 {
+		margin: 16px 0 12px;
+		font-family: "Songti SC", "Noto Serif CJK SC", serif;
+		font-size: clamp(30px, 7vw, 48px);
+		line-height: 1.18;
+		letter-spacing: -.035em;
+	}
+
+	.atlas-deck {
+		max-width: 620px;
+		margin: 0 0 18px;
+		font-family: "Songti SC", "Noto Serif CJK SC", serif;
+		font-size: 18px;
+		line-height: 1.7;
+		color: var(--atlas-muted);
+	}
+
+	.atlas-drawers {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+		margin: 30px 0;
+	}
+
+	.atlas-drawers span {
+		padding: 9px 10px;
+		border: 1px solid #cfc6b6;
+		background: var(--atlas-card);
+		font-size: 12px;
+		font-weight: 700;
+		text-align: center;
+	}
+
+	.atlas-content > h1:first-child {
+		display: none;
+	}
+
+	.atlas-content h2 {
+		margin: 52px 0 18px;
+		padding-top: 14px;
+		border-top: 4px solid var(--atlas-ink);
+		font-family: "Songti SC", "Noto Serif CJK SC", serif;
+		font-size: 28px;
+		line-height: 1.3;
+	}
+
+	.atlas-content h3 {
+		margin: 42px 0 14px;
+		padding: 9px 12px;
+		border-left: 6px solid var(--atlas-blue);
+		background: #e9edf3;
+		font-size: 21px;
+		line-height: 1.4;
+	}
+
+	.atlas-content h4 {
+		margin: 30px 0 10px;
+		color: var(--atlas-red);
+		font-size: 18px;
+		line-height: 1.45;
+	}
+
+	.atlas-content p {
+		margin: 12px 0;
+	}
+
+	.atlas-content blockquote {
+		margin: 20px 0;
+		padding: 14px 18px;
+		border-left: 4px solid var(--atlas-red);
+		background: var(--atlas-card);
+		color: #4f4b44;
+	}
+
+	.atlas-content img {
+		display: block;
+		width: 100%;
+		height: auto;
+		margin: 18px 0 8px;
+		border: 1px solid #d3cbbb;
+		background: var(--atlas-card);
+	}
+
+	.atlas-content img + p {
+		margin-top: 6px;
+		font-size: 13px;
+		line-height: 1.65;
+		color: var(--atlas-muted);
+	}
+
+	.atlas-content table {
+		width: 100%;
+		margin: 22px 0;
+		border-collapse: collapse;
+		background: var(--atlas-card);
+		font-size: 13px;
+	}
+
+	.atlas-content th,
+	.atlas-content td {
+		padding: 9px;
+		border: 1px solid #cfc6b6;
+		text-align: left;
+		vertical-align: top;
+	}
+
+	.atlas-content th {
+		background: var(--atlas-ink);
+		color: #fff;
+	}
+
+	.atlas-content a,
+	.atlas-content strong {
+		color: var(--atlas-red);
+	}
+
+	.atlas-footer {
+		margin-top: 48px;
+		padding: 18px 20px;
+		border: 1px solid var(--atlas-ink);
+		background: var(--atlas-ink);
+		color: #fff;
+		font-family: "Songti SC", "Noto Serif CJK SC", serif;
+	}
+
+	.atlas-footer p {
+		margin: 0;
+	}
+
+	@media (max-width: 560px) {
+		.style-atlas { padding: 12px; }
+		.atlas-hero { padding: 22px 18px; box-shadow: 5px 5px 0 var(--atlas-red); }
+		.atlas-drawers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
+</style>
