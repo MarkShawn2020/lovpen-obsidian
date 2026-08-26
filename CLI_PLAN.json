@@ -1,0 +1,144 @@
+{
+  "schema": "lov-cli-plan/v1",
+  "name": "Lovpen",
+  "command": "lovpen-cli",
+  "package": "lovpen_cli",
+  "version": "0.2.0",
+  "description": "Render Lovpen Markdown as standalone HTML or browser-derived WeChat clipboard HTML and inspect its built-in publishing resources.",
+  "python_dependencies": [],
+  "backend": {
+    "kind": "custom",
+    "name": "Lovpen standalone and WeChat clipboard renderer",
+    "executable": "node",
+    "install": "Install Node.js 20+, Chrome/Chromium 109+, and the Lovpen workspace dependencies.",
+    "timeout_seconds": 120
+  },
+  "commands": [
+    {
+      "name": "resources",
+      "description": "List the themes, code highlights, templates, and template kits available to the Lovpen renderer.",
+      "mutates": false,
+      "parameters": [],
+      "postconditions": [
+        "The project asset catalogs parse successfully",
+        "At least one theme, highlight, and template are returned"
+      ]
+    },
+    {
+      "name": "render",
+      "description": "Render Markdown as standalone HTML or the same inline HTML produced by Lovpen's WeChat copy action.",
+      "mutates": true,
+      "parameters": [
+        {
+          "name": "input",
+          "kind": "positional",
+          "type": "path",
+          "required": true
+        },
+        {
+          "name": "output",
+          "kind": "option",
+          "flags": [
+            "--output",
+            "-o"
+          ],
+          "backend_flag": "--output",
+          "type": "path",
+          "required": true
+        },
+        {
+          "name": "format",
+          "kind": "option",
+          "flags": [
+            "--format"
+          ],
+          "backend_flag": "--format",
+          "type": "string",
+          "required": false,
+          "default": "standalone",
+          "choices": [
+            "standalone",
+            "wechat"
+          ]
+        },
+        {
+          "name": "template-kit",
+          "kind": "option",
+          "flags": [
+            "--template-kit"
+          ],
+          "backend_flag": "--template-kit",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "theme",
+          "kind": "option",
+          "flags": [
+            "--theme"
+          ],
+          "backend_flag": "--theme",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "highlight",
+          "kind": "option",
+          "flags": [
+            "--highlight"
+          ],
+          "backend_flag": "--highlight",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "template",
+          "kind": "option",
+          "flags": [
+            "--template"
+          ],
+          "backend_flag": "--template",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "kind": "option",
+          "flags": [
+            "--title"
+          ],
+          "backend_flag": "--title",
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "author",
+          "kind": "option",
+          "flags": [
+            "--author"
+          ],
+          "backend_flag": "--author",
+          "type": "string",
+          "required": false,
+          "default": ""
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "flags": [
+            "--dry-run"
+          ],
+          "backend_flag": "--dry-run",
+          "required": false
+        }
+      ],
+      "postconditions": [
+        "The Lovpen standalone renderer returns non-empty article HTML and CSS",
+        "WeChat format runs the shared preview-plugin and clipboard extractors in Chromium",
+        "The output is an absolute regular file containing the Lovpen article root and the requested style representation",
+        "The output file is read back and its byte count and SHA-256 digest are reported"
+      ]
+    }
+  ]
+}

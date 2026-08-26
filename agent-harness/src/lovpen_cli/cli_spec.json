@@ -1,0 +1,165 @@
+{
+  "schema": "lov-cli/v1",
+  "status": "ready",
+  "name": "Lovpen",
+  "slug": "lovpen",
+  "command": "lovpen-cli",
+  "package": "lovpen_cli",
+  "version": "0.2.0",
+  "description": "Render Lovpen Markdown as standalone HTML or browser-derived WeChat clipboard HTML and inspect its built-in publishing resources.",
+  "python_dependencies": [],
+  "project": {
+    "name": "lovpen-obsidian",
+    "root_relative": ".."
+  },
+  "backend": {
+    "kind": "custom",
+    "name": "Lovpen standalone and WeChat clipboard renderer",
+    "executable": "node",
+    "install": "Install Node.js 20+, Chrome/Chromium 109+, and the Lovpen workspace dependencies.",
+    "timeout_seconds": 120
+  },
+  "commands": [
+    {
+      "name": "resources",
+      "description": "List the themes, code highlights, templates, and template kits available to the Lovpen renderer.",
+      "mutates": false,
+      "parameters": [],
+      "postconditions": [
+        "The project asset catalogs parse successfully",
+        "At least one theme, highlight, and template are returned"
+      ],
+      "argv": []
+    },
+    {
+      "name": "render",
+      "description": "Render Markdown as standalone HTML or the same inline HTML produced by Lovpen's WeChat copy action.",
+      "mutates": true,
+      "parameters": [
+        {
+          "name": "input",
+          "kind": "positional",
+          "type": "path",
+          "required": true,
+          "repeatable": false,
+          "backend_flag": null
+        },
+        {
+          "name": "output",
+          "kind": "option",
+          "flags": [
+            "--output",
+            "-o"
+          ],
+          "backend_flag": "--output",
+          "type": "path",
+          "required": true,
+          "repeatable": false
+        },
+        {
+          "name": "format",
+          "kind": "option",
+          "flags": [
+            "--format"
+          ],
+          "backend_flag": "--format",
+          "type": "string",
+          "required": false,
+          "default": "standalone",
+          "choices": [
+            "standalone",
+            "wechat"
+          ],
+          "repeatable": false
+        },
+        {
+          "name": "template-kit",
+          "kind": "option",
+          "flags": [
+            "--template-kit"
+          ],
+          "backend_flag": "--template-kit",
+          "type": "string",
+          "required": false,
+          "repeatable": false
+        },
+        {
+          "name": "theme",
+          "kind": "option",
+          "flags": [
+            "--theme"
+          ],
+          "backend_flag": "--theme",
+          "type": "string",
+          "required": false,
+          "repeatable": false
+        },
+        {
+          "name": "highlight",
+          "kind": "option",
+          "flags": [
+            "--highlight"
+          ],
+          "backend_flag": "--highlight",
+          "type": "string",
+          "required": false,
+          "repeatable": false
+        },
+        {
+          "name": "template",
+          "kind": "option",
+          "flags": [
+            "--template"
+          ],
+          "backend_flag": "--template",
+          "type": "string",
+          "required": false,
+          "repeatable": false
+        },
+        {
+          "name": "title",
+          "kind": "option",
+          "flags": [
+            "--title"
+          ],
+          "backend_flag": "--title",
+          "type": "string",
+          "required": false,
+          "default": "",
+          "repeatable": false
+        },
+        {
+          "name": "author",
+          "kind": "option",
+          "flags": [
+            "--author"
+          ],
+          "backend_flag": "--author",
+          "type": "string",
+          "required": false,
+          "default": "",
+          "repeatable": false
+        },
+        {
+          "name": "dry-run",
+          "kind": "flag",
+          "flags": [
+            "--dry-run"
+          ],
+          "backend_flag": "--dry-run",
+          "required": false,
+          "repeatable": false
+        }
+      ],
+      "postconditions": [
+        "The Lovpen standalone renderer returns non-empty article HTML and CSS",
+        "WeChat format runs the shared preview-plugin and clipboard extractors in Chromium",
+        "The output is an absolute regular file containing the Lovpen article root and the requested style representation",
+        "The output file is read back and its byte count and SHA-256 digest are reported"
+      ],
+      "argv": []
+    }
+  ],
+  "generated_by": "lov-cli-creator/0.1.0",
+  "generated_at": "2026-08-24T03:16:41+00:00"
+}
