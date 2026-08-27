@@ -1,9 +1,15 @@
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
-import type {Session, User} from '@supabase/supabase-js';
+import type {Session, Tables, User} from '@lovpen/api';
 import {useAtom} from 'jotai';
-import {supabase} from '../integrations/supabase/client';
-import type {Tables} from '../integrations/supabase/types';
+import {supabase} from '@lovpen/api';
 import {guestModeAtom} from '../store/authAtoms';
+import {
+	connectDesktopAuthCallback,
+	DESKTOP_AUTH_CALLBACK_URL,
+	isDesktopRuntime,
+	openDesktopAuthUrl,
+	startDesktopAuthCallback
+} from '../services/desktopBridge';
 
 export type Profile = Tables<'profiles'>;
 
@@ -30,13 +36,63 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const SESSION_REFRESH_WINDOW_SECONDS = 10 * 60;
+const DESKTOP_AUTH_STATE_KEY = 'lovpen-desktop-auth-state';
+
+interface DesktopAuthState {
+	redirect: string;
+	mode?: string;
+}
+
+const getRequestedRedirect = () => {
+	const currentRedirect = new URLSearchParams(window.location.search).get('redirect');
+	return currentRedirect || `${window.location.pathname}${window.location.search}${window.location.hash}`;
+};
 
 const getAuthRedirectUrl = (mode?: string) => {
+	if (isDesktopRuntime()) {
+		writeDesktopAuthState(mode);
+		return DESKTOP_AUTH_CALLBACK_URL;
+	}
+
 	const url = new URL('/auth', window.location.origin);
-	const currentRedirect = new URLSearchParams(window.location.search).get('redirect');
-	url.searchParams.set('redirect', currentRedirect || `${window.location.pathname}${window.location.search}${window.location.hash}`);
+	url.searchParams.set('redirect', getRequestedRedirect());
 	if (mode) url.searchParams.set('mode', mode);
 	return url.toString();
+};
+
+const writeDesktopAuthState = (mode?: string) => {
+	localStorage.setItem(DESKTOP_AUTH_STATE_KEY, JSON.stringify({redirect: getRequestedRedirect(), mode}));
+};
+
+const isDesktopAuthCallback = (url: URL) =>
+	(url.protocol === 'lovpen:' && url.hostname === 'auth' && url.pathname === '/callback') ||
+	(url.protocol === 'http:' && url.hostname === 'localhost' && url.pathname === '/auth/callback');
+
+const readDesktopAuthState = (): DesktopAuthState => {
+	const value = localStorage.getItem(DESKTOP_AUTH_STATE_KEY);
+	if (!value) return {redirect: '/'};
+	try {
+		const state = JSON.parse(value) as DesktopAuthState;
+		return {
+			redirect: typeof state.redirect === 'string' ? state.redirect : '/',
+			mode: typeof state.mode === 'string' ? state.mode : undefined
+		};
+	} catch {
+		return {redirect: '/'};
+	}
+};
+
+const getSafeRedirectPath = (redirect: string) => {
+	return redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/';
+};
+
+const getCallbackParams = (url: URL) => {
+	const params = new URLSearchParams(url.search);
+	const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+	hashParams.forEach((value, key) => {
+		if (!params.has(key)) params.set(key, value);
+	});
+	return params;
 };
 
 export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) => {
@@ -149,6 +205,71 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 	}, [applyAuthSession]);
 
 	useEffect(() => {
+		if (!isDesktopRuntime()) return;
+
+		let disposed = false;
+		let disconnect: (() => void) | undefined;
+		const handledCallbacks = new Set<string>();
+		const handleCallback = async (callback: string) => {
+			if (handledCallbacks.has(callback)) return;
+			const callbackUrl = new URL(callback);
+			if (!isDesktopAuthCallback(callbackUrl)) return;
+			handledCallbacks.add(callback);
+			const callbackParams = getCallbackParams(callbackUrl);
+			const authState = readDesktopAuthState();
+			const redirect = getSafeRedirectPath(authState.redirect);
+
+			const authError = callbackParams.get('error_description') || callbackParams.get('error');
+			if (authError) {
+				const authUrl = new URL('/auth', window.location.origin);
+				authUrl.searchParams.set('redirect', redirect);
+				authUrl.searchParams.set('error', authError);
+				localStorage.removeItem(DESKTOP_AUTH_STATE_KEY);
+				window.location.assign(authUrl);
+				return;
+			}
+
+			const code = callbackParams.get('code');
+			if (!code) return;
+			const {error} = await supabase.auth.exchangeCodeForSession(code);
+			if (error) {
+				const authUrl = new URL('/auth', window.location.origin);
+				authUrl.searchParams.set('redirect', redirect);
+				authUrl.searchParams.set('error', error.message);
+				localStorage.removeItem(DESKTOP_AUTH_STATE_KEY);
+				window.location.assign(authUrl);
+				return;
+			}
+
+			localStorage.removeItem(DESKTOP_AUTH_STATE_KEY);
+			if (authState.mode === 'update-password') {
+				const authUrl = new URL('/auth', window.location.origin);
+				authUrl.searchParams.set('redirect', redirect);
+				authUrl.searchParams.set('mode', authState.mode);
+				window.location.assign(authUrl);
+				return;
+			}
+			window.location.assign(redirect);
+		};
+
+		connectDesktopAuthCallback((callback) => {
+			void handleCallback(callback).catch((error) => {
+				console.warn('[useAuth] Failed to complete desktop auth:', error instanceof Error ? error.message : error);
+			});
+		}).then((unlisten) => {
+			if (disposed) unlisten();
+			else disconnect = unlisten;
+		}).catch((error) => {
+			console.warn('[useAuth] Failed to connect desktop auth callback:', error instanceof Error ? error.message : error);
+		});
+
+		return () => {
+			disposed = true;
+			disconnect?.();
+		};
+	}, []);
+
+	useEffect(() => {
 		let mounted = true;
 
 		const refreshVisibleSession = () => {
@@ -222,13 +343,21 @@ export const AuthProvider: React.FC<{children: React.ReactNode}> = ({children}) 
 	}, [setGuestMode]);
 
 	const signInWithGoogle = useCallback(async () => {
-		const {error} = await supabase.auth.signInWithOAuth({
+		const desktop = isDesktopRuntime();
+		if (desktop) writeDesktopAuthState();
+		const redirectTo = desktop ? await startDesktopAuthCallback() : getAuthRedirectUrl();
+		const {data, error} = await supabase.auth.signInWithOAuth({
 			provider: 'google',
 			options: {
-				redirectTo: getAuthRedirectUrl()
+				redirectTo,
+				skipBrowserRedirect: desktop
 			}
 		});
 		if (error) throw error;
+		if (desktop) {
+			if (!data.url) throw new Error('未收到 Google 授权地址');
+			await openDesktopAuthUrl(data.url);
+		}
 	}, []);
 
 	const signOut = useCallback(async () => {

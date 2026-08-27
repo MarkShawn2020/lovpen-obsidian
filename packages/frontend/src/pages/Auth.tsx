@@ -40,7 +40,7 @@ const Auth: React.FC = () => {
 	const [password, setPassword] = useState('');
 	const [displayName, setDisplayName] = useState('');
 	const [message, setMessage] = useState('');
-	const [error, setError] = useState('');
+	const [error, setError] = useState(() => new URLSearchParams(window.location.search).get('error') || '');
 	const [submitting, setSubmitting] = useState(false);
 
 	useEffect(() => {
@@ -95,8 +95,10 @@ const Auth: React.FC = () => {
 		setSubmitting(true);
 		try {
 			await signInWithGoogle();
+			setMessage('已在默认浏览器中打开登录，完成后将自动返回 Lovpen');
 		} catch (googleError) {
 			setError(getErrorMessage(googleError));
+		} finally {
 			setSubmitting(false);
 		}
 	};

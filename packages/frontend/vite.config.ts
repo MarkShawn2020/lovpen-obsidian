@@ -9,8 +9,10 @@ const supabaseUpstreamUrl = 'https://nouchjcfeoobplxkwasg.supabase.co';
 
 export default defineConfig(({ mode }) => {
 	const isDev = mode === 'development';
-	const isStandalone = mode === 'standalone';
-	const serverPort = 3403;
+	const isDesktop = mode === 'desktop';
+	const isStandalone = mode === 'standalone' || isDesktop;
+	const serverPort = isDesktop ? 3413 : 3403;
+	const serverHost = isDesktop ? '127.0.0.1' : 'localhost';
 
 	return {
 		define: {
@@ -20,6 +22,10 @@ export default defineConfig(({ mode }) => {
 		plugins: [
 			lovinspPlugin({
 				bundler: 'vite',
+				sourcePriority: [
+					{match: /src\/components\/ui\//, priority: -10},
+					{match: /src\/providers\/ShadowRootProvider\.tsx/, priority: -20},
+				]
 			}),
 			react({
 				// Use automatic runtime for better HMR
@@ -40,8 +46,8 @@ export default defineConfig(({ mode }) => {
 		// Dev server configuration for HMR
 		server: {
 			port: serverPort,
-			host: 'localhost',
-			open: isStandalone,
+			host: serverHost,
+			open: isStandalone && !isDesktop,
 			cors: {
 				origin: '*',
 				credentials: true,
@@ -56,7 +62,7 @@ export default defineConfig(({ mode }) => {
 			// HMR configuration
 			hmr: {
 				protocol: 'ws',
-				host: 'localhost'
+				host: serverHost
 			},
 			proxy: {
 				'/supabase': {

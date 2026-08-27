@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   release:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout release tag
@@ -39,6 +39,11 @@ jobs:
         with:
           node-version: '20'
           cache: pnpm
+
+      - name: Install Linux desktop check dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Resolve release tag
         id: release
@@ -67,9 +72,16 @@ jobs:
           const files = [
             'package.json',
             'manifest.json',
+            'packages/api/package.json',
+            'packages/cli/package.json',
+            'packages/desktop/package.json',
+            'packages/desktop/src-tauri/tauri.conf.json',
             'packages/obsidian/package.json',
             'packages/obsidian/manifest.json',
             'packages/frontend/package.json',
+            'packages/web/package.json',
+            'agent-harness/lov-cli.json',
+            'agent-harness/src/lovpen_cli/cli_spec.json',
           ];
           const mismatches = files.filter((file) => {
             const json = JSON.parse(readFileSync(file, 'utf8'));
@@ -77,6 +89,22 @@ jobs:
           });
           if (mismatches.length > 0) {
             console.error(`Version mismatch for ${version}: ${mismatches.join(', ')}`);
+            process.exit(1);
+          }
+
+          const textFiles = [
+            ['packages/desktop/src-tauri/Cargo.toml', `version = "${version}"`],
+            ['packages/desktop/src-tauri/Cargo.lock', `name = "lovpen-desktop"\nversion = "${version}"`],
+            ['agent-harness/pyproject.toml', `version = "${version}"`],
+            ['agent-harness/setup.py', `version="${version}"`],
+            ['agent-harness/src/lovpen_cli/__init__.py', `__version__ = "${version}"`],
+            ['skills/lovpen/SKILL.md', `version: "${version}"`],
+          ];
+          const textMismatches = textFiles
+            .filter(([file, expected]) => !readFileSync(file, 'utf8').includes(expected))
+            .map(([file]) => file);
+          if (textMismatches.length > 0) {
+            console.error(`Text version mismatch for ${version}: ${textMismatches.join(', ')}`);
             process.exit(1);
           }
           NODE
@@ -87,8 +115,8 @@ jobs:
       - name: Download highlights
         run: pnpm download-highlights
 
-      - name: Build project
-        run: pnpm build
+      - name: Build Obsidian plugin
+        run: pnpm --filter @lovpen/obsidian build
 
       - name: Prepare release files
         run: |
@@ -99,6 +127,7 @@ jobs:
           cp packages/obsidian/dist/manifest.json release-files/manifest.json
           cp packages/obsidian/dist/styles.css release-files/styles.css
           (cd packages/obsidian/dist/assets && zip -r "$GITHUB_WORKSPACE/release-files/assets.zip" .)
+          node scripts/package-agent-skill.mjs release-files/lovpen-agent-skill.zip "${{ steps.release.outputs.tag }}"
 
       - name: Extract changelog
         id: changelog
@@ -135,19 +164,29 @@ jobs:
 
             ## 安装方法
 
-            ### 方法一：一键安装（推荐）
+            ### Web
+            直接访问 https://pen.lovstudio.ai
+
+            ### Desktop
+            下载本 Release 中适合当前系统的 Lovpen 桌面安装包。
+
+            ### Obsidian 完整安装包
             1. 下载 `obsidian-lovpen.zip` 完整插件包
             2. 解压到你的 Obsidian 仓库的 `.obsidian/plugins/` 目录下
             3. 在 Obsidian 设置中启用 LovPen 插件
 
-            ### 方法二：BRAT 插件安装
+            ### Obsidian BRAT 安装
             在 BRAT 插件中添加仓库地址：`markshawn2020/lovpen-obsidian`
+
+            ### Agent Skill
+            下载并解压 `lovpen-agent-skill.zip`，将其中的 `lovpen` 目录安装到兼容 Agent Skills 的客户端。
           files: |
             release-files/main.js
             release-files/manifest.json
             release-files/styles.css
             release-files/assets.zip
             release-files/obsidian-lovpen.zip
+            release-files/lovpen-agent-skill.zip
           draft: false
           prerelease: false
         env:

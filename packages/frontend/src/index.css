@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@source "./**/*.{ts,tsx}";
 
 /* 支持多种深色模式检测：
    - .dark 类（Web 端）

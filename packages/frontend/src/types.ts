@@ -1,6 +1,6 @@
 // 导入全局API类型定义
 import './types/global';
-import type {HeadingNumberStyle, PreviewRenderPluginSetting} from '@lovpen/shared';
+import type {HeadingNumberStyle, PreviewRenderPluginSetting, TocInsertionPosition} from '@lovpen/shared';
 
 export type {LovpenReactAPI} from './types/global';
 
@@ -53,6 +53,7 @@ export type {PreviewRenderPluginSetting} from '@lovpen/shared';
 export interface CloudStorageSettings {
 	enabled: boolean;
 	provider: 'qiniu' | 'local';
+	autoUploadLocalAssets?: boolean;
 	qiniu: {
 		accessKey: string;
 		secretKey: string;
@@ -65,6 +66,7 @@ export interface CloudStorageSettings {
 export const defaultCloudStorageSettings: CloudStorageSettings = {
 	enabled: false,
 	provider: 'local',
+	autoUploadLocalAssets: false,
 	qiniu: {
 		accessKey: '',
 		secretKey: '',
@@ -127,6 +129,7 @@ export interface ViteReactSettings {
 	tocMinLevel?: number; // 目录起始标题级别
 	tocMaxLevel?: number; // 目录结束标题级别
 	tocTitle?: string; // 目录开头内容
+	tocInsertionPosition?: TocInsertionPosition; // 目录插入位置
 	linkFootnotesSkipInternalAnchors?: boolean; // 超链接转尾注时是否跳过站内锚点
 	// Cloud Storage settings
 	cloudStorage?: CloudStorageSettings;
@@ -199,6 +202,7 @@ export interface PersistentFile {
 	size: number;
 	createdAt: string;
 	lastUsed: string;
+	storage?: 'desktop';
 	blob?: Blob;
 	isPinned?: boolean;
 	pinnedAt?: string;

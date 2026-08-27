@@ -1,0 +1,12 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "Lovpen desktop window permissions",
+	"windows": ["main"],
+	"permissions": [
+		"core:default",
+		"deep-link:default",
+		"dialog:allow-open",
+		"opener:default"
+	]
+}

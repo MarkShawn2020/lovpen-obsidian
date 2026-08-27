@@ -9,7 +9,7 @@ import {HMRTest} from "./HMRTest";
 import {ArticleRenderer} from "./ArticleRenderer";
 import {ScrollContainer} from "./ScrollContainer";
 import {domUpdater} from "../utils/domUpdater";
-import {CopySplitButton, CopyOption} from "./ui/copy-split-button";
+import {CopySplitButton, CopySplitButtonOption, CopyOption} from "./ui/copy-split-button";
 import {AvatarPreview} from "./ui/AvatarPreview";
 import {LovpenLogo} from "./ui/LovpenLogo";
 import {TemplateKitSelector} from "./toolbar/TemplateKitSelector";
@@ -22,7 +22,8 @@ import {
 	normalizePreviewRenderPlugins,
 	type HeadingNumberStyle,
 	type PreviewRenderPluginId,
-	type PreviewRenderPluginSetting
+	type PreviewRenderPluginSetting,
+	type TocInsertionPosition
 } from "@lovpen/shared";
 import {ArrowDown, ArrowUp, Bot, ChevronDown, ChevronRight, Cloud, Eye, FileText, Heading1, Image, ImagePlus, Link2, ListOrdered, ListTree, MoreHorizontal, Palette, Plug, User, X} from "lucide-react";
 import packageJson from "../../package.json";
@@ -44,6 +45,51 @@ const secondaryHeaderNavItems: {key: NavSection; label: string; icon: React.Elem
 	{key: 'ai', label: 'AI 设置', icon: Bot},
 ];
 
+const copyOptions = {
+	wechat: {
+		id: 'wechat',
+		name: '微信公众号',
+		description: '复制为适合微信公众号的格式',
+		icon: '📱',
+	},
+	html: {
+		id: 'html',
+		name: 'HTML格式',
+		description: '复制为标准HTML格式',
+		icon: '📄',
+	},
+	image: {
+		id: 'image',
+		name: '图片',
+		description: '生成并复制为图片',
+		icon: '🖼️',
+	},
+	zhihu: {
+		id: 'zhihu',
+		name: '知乎',
+		description: '复制为适合知乎的格式',
+		icon: '🎓',
+	},
+	xiaohongshu: {
+		id: 'xiaohongshu',
+		name: '小红书',
+		description: '复制为适合小红书的格式',
+		icon: '📕',
+	},
+	pdf: {
+		id: 'pdf',
+		name: 'PDF',
+		description: '导出为 PDF 文件',
+		icon: '📑',
+	},
+	arxiv: {
+		id: 'arxiv',
+		name: 'arXiv',
+		description: '导出单个 PDF，便于提交到 arXiv',
+		icon: '🔬',
+	},
+} satisfies Record<string, CopyOption>;
+
 const FLOATING_PANEL_MARGIN = 12;
 
 const clampNumber = (value: number, min: number, max: number) =>
@@ -58,6 +104,11 @@ const tocMarkerStyleOptions = [
 	{value: 'bullet', label: 'Bullet'},
 	{value: 'number', label: '数字'},
 ] as const;
+
+const tocInsertionPositionOptions: {value: TocInsertionPosition; label: string}[] = [
+	{value: 'document-start', label: '文首'},
+	{value: 'before-first-heading', label: '首个章节前'},
+];
 
 const tocLevelOptions = [1, 2, 3, 4, 5, 6];
 const tocTitlePresetOptions = [
@@ -237,6 +288,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 	const tocMinLevel = atomSettings.tocMinLevel ?? settings.tocMinLevel ?? 2;
 	const tocMaxLevel = atomSettings.tocMaxLevel ?? settings.tocMaxLevel ?? 4;
 	const tocTitle = atomSettings.tocTitle ?? settings.tocTitle ?? '目录';
+	const tocInsertionPosition = atomSettings.tocInsertionPosition ?? settings.tocInsertionPosition ?? 'document-start';
 	const enableImageCaption = atomSettings.enableImageCaption ?? settings.enableImageCaption ?? true;
 	const linkFootnotesSkipInternalAnchors = atomSettings.linkFootnotesSkipInternalAnchors ?? settings.linkFootnotesSkipInternalAnchors ?? true;
 
@@ -689,6 +741,29 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 															</div>
 														</div>
 														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+															<span className="text-xs text-[#87867F]">插入位置</span>
+															<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
+																{tocInsertionPositionOptions.map((option) => {
+																	const active = tocInsertionPosition === option.value;
+																	return (
+																		<button
+																			key={option.value}
+																			type="button"
+																			aria-pressed={active}
+																			onClick={() => handlePreviewSettingChange({tocInsertionPosition: option.value}, true)}
+																			className={`h-7 rounded-[5px] text-xs transition-colors ${
+																				active
+																					? 'bg-white text-[#181818] shadow-sm'
+																					: 'text-[#87867F] hover:text-[#181818]'
+																			}`}
+																		>
+																			{option.label}
+																		</button>
+																	);
+																})}
+															</div>
+														</div>
+														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
 															<span className="text-xs text-[#87867F]">渲染形式</span>
 															<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
 																{tocRenderModeOptions.map((option) => {
@@ -844,7 +919,15 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 					console.log('🎯 [LovpenReact] onCopy called with option:', option, 'id:', option.id);
 					onCopy(option.id);
 				}}
-			/>
+			>
+				<CopySplitButtonOption option={copyOptions.wechat}/>
+				<CopySplitButtonOption option={copyOptions.html}/>
+				<CopySplitButtonOption option={copyOptions.image}/>
+				<CopySplitButtonOption option={copyOptions.zhihu}/>
+				<CopySplitButtonOption option={copyOptions.xiaohongshu}/>
+				<CopySplitButtonOption option={copyOptions.pdf}/>
+				<CopySplitButtonOption option={copyOptions.arxiv}/>
+			</CopySplitButton>
 		</>
 	);
 

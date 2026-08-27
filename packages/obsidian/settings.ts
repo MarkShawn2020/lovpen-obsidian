@@ -1,5 +1,5 @@
 import {wxKeyInfo} from './weixin-api';
-import type {HeadingNumberStyle, PreviewRenderPluginSetting} from '@lovpen/shared';
+import type {HeadingNumberStyle, PreviewRenderPluginSetting, TocInsertionPosition} from '@lovpen/shared';
 
 
 import {logger} from "../shared/src/logger";
@@ -84,6 +84,8 @@ interface SettingsData {
 	tocMaxLevel?: number;
 	/** 目录开头内容 */
 	tocTitle?: string;
+	/** 目录插入位置 */
+	tocInsertionPosition?: TocInsertionPosition;
 
 	// ===== 认证和外部服务 =====
 	/** 认证密钥 */
@@ -203,6 +205,7 @@ export class NMPSettings implements SettingsData {
 	tocMinLevel: number = 2;
 	tocMaxLevel: number = 4;
 	tocTitle: string = '目录';
+	tocInsertionPosition: TocInsertionPosition = 'document-start';
 	expandedAccordionSections: string[] = [];
 	lastSelectedPlatform: string = "";
 	lastSelectedTemplate: string = "";

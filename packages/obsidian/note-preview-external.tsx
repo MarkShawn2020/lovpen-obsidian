@@ -2018,6 +2018,7 @@ ${LOVPEN_FINAL_RENDER_CSS}`;
 			tocMinLevel: this.settings.tocMinLevel,
 			tocMaxLevel: this.settings.tocMaxLevel,
 			tocTitle: this.settings.tocTitle,
+			tocInsertionPosition: this.settings.tocInsertionPosition,
 		};
 
 		// 获取统一插件数据

@@ -3,6 +3,49 @@ import {atomWithStorage} from 'jotai/utils';
 import {PersonalInfo, ViteReactSettings, defaultCloudStorageSettings} from '../types';
 import {ArticleInfoData} from '../components/toolbar/ArticleInfo';
 
+let atomStorageOwner: string | null | undefined;
+const transientAtomStorage = new Map<string, string>();
+
+const getAtomStorageKey = (key: string) => atomStorageOwner
+	? `${key}:user:${atomStorageOwner}`
+	: key;
+
+const readAtomStorage = (key: string): string | null => atomStorageOwner === null
+	? transientAtomStorage.get(key) ?? null
+	: localStorage.getItem(getAtomStorageKey(key));
+
+const scopedAtomStorage = {
+	getItem: <T,>(key: string, initialValue: T): T => {
+		try {
+			const value = readAtomStorage(key);
+			return value ? JSON.parse(value) as T : initialValue;
+		} catch {
+			return initialValue;
+		}
+	},
+	setItem: <T,>(key: string, value: T) => {
+		const serialized = JSON.stringify(value);
+		if (atomStorageOwner === null) {
+			transientAtomStorage.set(key, serialized);
+			return;
+		}
+		localStorage.setItem(getAtomStorageKey(key), serialized);
+	},
+	removeItem: (key: string) => {
+		if (atomStorageOwner === null) {
+			transientAtomStorage.delete(key);
+			return;
+		}
+		localStorage.removeItem(getAtomStorageKey(key));
+	}
+};
+
+export const setAtomStorageOwner = (userId: string | null | undefined) => {
+	if (atomStorageOwner === userId) return;
+	transientAtomStorage.clear();
+	atomStorageOwner = userId;
+};
+
 // Playground 状态类型
 export interface PlaygroundState {
 	prompt: string;
@@ -81,6 +124,7 @@ export const defaultSettings: ViteReactSettings = {
 	tocMinLevel: 2,
 	tocMaxLevel: 4,
 	tocTitle: '目录',
+	tocInsertionPosition: 'document-start',
 	linkFootnotesSkipInternalAnchors: true,
 	cloudStorage: defaultCloudStorageSettings
 };
@@ -88,17 +132,20 @@ export const defaultSettings: ViteReactSettings = {
 // 使用 atomWithStorage 实现自动持久化
 export const personalInfoAtom = atomWithStorage<PersonalInfo>(
 	'lovpen-personal-info',
-	defaultPersonalInfo
+	defaultPersonalInfo,
+	scopedAtomStorage
 );
 
 export const articleInfoAtom = atomWithStorage<ArticleInfoData>(
 	'lovpen-article-info',
-	defaultArticleInfo
+	defaultArticleInfo,
+	scopedAtomStorage
 );
 
 export const settingsAtom = atomWithStorage<ViteReactSettings>(
 	'lovpen-settings',
-	defaultSettings
+	defaultSettings,
+	scopedAtomStorage
 );
 
 // 设置保存状态的atom
@@ -162,7 +209,7 @@ export const resetSettingsAtom = atom(
 // 从 localStorage 直接读取数据的辅助函数
 const getStoredData = <T>(key: string, defaultValue: T): T => {
 	try {
-		const stored = localStorage.getItem(key);
+		const stored = readAtomStorage(key);
 		if (stored) {
 			return JSON.parse(stored);
 		}
@@ -215,5 +262,6 @@ export const defaultPlaygroundState: PlaygroundState = {
 // Playground 状态 atom（持久化）
 export const playgroundAtom = atomWithStorage<PlaygroundState>(
 	'lovpen-playground',
-	defaultPlaygroundState
+	defaultPlaygroundState,
+	scopedAtomStorage
 );

@@ -1,0 +1,12 @@
+{
+	"name": "@lovpen/cli",
+	"version": "0.26.0",
+	"private": true,
+	"type": "module",
+	"bin": {
+		"lovpen": "bin/lovpen.mjs"
+	},
+	"scripts": {
+		"check": "node --check bin/lovpen.mjs"
+	}
+}

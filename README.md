@@ -20,7 +20,16 @@
 
 ---
 
-Lovpen transforms your Obsidian markdown notes into professionally formatted content for multi-platform distribution.
+Lovpen transforms Markdown into professionally formatted content across Web, Desktop, Obsidian, and agent workflows.
+
+## Products
+
+| Product | Entry |
+| --- | --- |
+| Web | [pen.lovstudio.ai](https://pen.lovstudio.ai) |
+| Desktop | Download the signed macOS package from the [latest GitHub Release](https://github.com/markshawn2020/lovpen-obsidian/releases/latest) |
+| Obsidian | Install through BRAT or download `obsidian-lovpen.zip` from the latest Release |
+| Agent Skill | Download `lovpen-agent-skill.zip` from the latest Release and install the extracted `lovpen` folder |
 
 ![Lovpen Preview](packages/assets/images/screenshot.jpg)
 
@@ -49,18 +58,30 @@ Lovpen transforms your Obsidian markdown notes into professionally formatted con
 
 ## Installation
 
-### BRAT Installation
+### Web
+
+Open [pen.lovstudio.ai](https://pen.lovstudio.ai) without installing anything.
+
+### Desktop
+
+Download the signed macOS DMG from the [latest Release](https://github.com/markshawn2020/lovpen-obsidian/releases/latest).
+
+### Obsidian via BRAT
 Add this repository in BRAT:
 
 ```text
 markshawn2020/lovpen-obsidian
 ```
 
-### Manual Installation
+### Obsidian manually
 ```bash
 curl -L https://github.com/markshawn2020/lovpen-obsidian/releases/latest/download/obsidian-lovpen.zip -o obsidian-lovpen.zip
 unzip obsidian-lovpen.zip -d /path/to/vault/.obsidian/plugins/
 ```
+
+### Agent Skill
+
+Download and extract `lovpen-agent-skill.zip`, then install the included `lovpen` directory with your Agent Skills-compatible client. The Skill uses Lovpen's real renderer and reports the generated artifact size and SHA-256.
 
 ### Development
 ```bash
@@ -137,9 +158,14 @@ Add to `.obsidian/plugins/lovpen/themes/`:
 
 ```
 lovpen-obsidian/
+├── agent-harness/     # Agent Skill CLI and verification harness
 ├── packages/
+│   ├── api/           # Shared Supabase client and generated types
+│   ├── cli/           # Workspace command router
+│   ├── desktop/       # Tauri desktop application
 │   ├── obsidian/      # Core plugin (TypeScript, Obsidian API)
 │   ├── frontend/      # UI (React 19, TailwindCSS 4, Jotai)
+│   ├── web/           # Standalone Vite web application
 │   └── shared/        # Common utilities
 └── assets/
     ├── themes/        # 35+ built-in themes

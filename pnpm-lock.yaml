@@ -76,8 +76,8 @@ importers:
         specifier: ^2.1.1
         version: 2.1.1(esbuild@0.17.3)
       lovinsp:
-        specifier: 1.4.12
-        version: 1.4.12
+        specifier: 1.8.0
+        version: 1.8.0
       obsidian:
         specifier: ^1.8.7
         version: 1.11.0(@codemirror/state@6.5.0)(@codemirror/view@6.38.6)
@@ -91,11 +91,36 @@ importers:
         specifier: 4.7.4
         version: 4.7.4
 
+  packages/api:
+    dependencies:
+      '@supabase/supabase-js':
+        specifier: ^2.106.1
+        version: 2.106.1
+    devDependencies:
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+
+  packages/cli: {}
+
+  packages/desktop:
+    dependencies:
+      '@lovpen/web':
+        specifier: workspace:*
+        version: link:../web
+    devDependencies:
+      '@tauri-apps/cli':
+        specifier: ^2.11.1
+        version: 2.11.4
+
   packages/frontend:
     dependencies:
       '@hookform/resolvers':
         specifier: ^5.2.2
         version: 5.2.2(react-hook-form@7.68.0(react@19.2.3))
+      '@lovpen/api':
+        specifier: workspace:*
+        version: link:../api
       '@lovpen/shared':
         specifier: workspace:*
         version: link:../shared
@@ -180,12 +205,21 @@ importers:
       '@radix-ui/react-tooltip':
         specifier: ^1.2.8
         version: 1.2.8(@types/react-dom@19.2.3(@types/react@19.2.7))(@types/react@19.2.7)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
-      '@supabase/supabase-js':
-        specifier: ^2.106.1
-        version: 2.106.1
       '@tailwindcss/vite':
         specifier: ^4.1.11
         version: 4.1.18(vite@5.4.21(@types/node@16.18.126)(lightningcss@1.30.2))
+      '@tauri-apps/api':
+        specifier: ^2.11.0
+        version: 2.11.1
+      '@tauri-apps/plugin-deep-link':
+        specifier: ^2.4.9
+        version: 2.4.9
+      '@tauri-apps/plugin-dialog':
+        specifier: ^2.7.2
+        version: 2.7.2
+      '@tauri-apps/plugin-opener':
+        specifier: ^2.5.4
+        version: 2.5.4
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -281,8 +315,8 @@ importers:
         specifier: ^4.0.0
         version: 4.7.0(vite@5.4.21(@types/node@16.18.126)(lightningcss@1.30.2))
       lovinsp:
-        specifier: ^1.4.12
-        version: 1.4.12
+        specifier: 1.8.0
+        version: 1.8.0
       postcss-prefix-selector:
         specifier: ^2.1.1
         version: 2.1.1(postcss@8.5.6)
@@ -325,6 +359,37 @@ importers:
         version: 3.20.0
 
   packages/shared: {}
+
+  packages/web:
+    dependencies:
+      '@lovpen/frontend':
+        specifier: workspace:*
+        version: link:../frontend
+      react:
+        specifier: ^19.1.0
+        version: 19.2.3
+      react-dom:
+        specifier: ^19.1.0
+        version: 19.2.3(react@19.2.3)
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: ^4.1.11
+        version: 4.1.18(vite@5.4.21(@types/node@16.18.126)(lightningcss@1.30.2))
+      '@types/node':
+        specifier: ^16.11.6
+        version: 16.18.126
+      '@vitejs/plugin-react':
+        specifier: ^4.0.0
+        version: 4.7.0(vite@5.4.21(@types/node@16.18.126)(lightningcss@1.30.2))
+      lovinsp:
+        specifier: 1.8.0
+        version: 1.8.0
+      typescript:
+        specifier: ^5.0.0
+        version: 5.9.3
+      vite:
+        specifier: ^5.0.0
+        version: 5.4.21(@types/node@16.18.126)(lightningcss@1.30.2)
 
 packages:
 
@@ -793,23 +858,23 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lovinsp/core@1.4.12':
-    resolution: {integrity: sha512-JqAq+J5yWp6tn8NGf7Sgbt8mf2OgsaIDXQSU8e9enrrfK+NB0X8gLjg5Y3tRM/LMemrkAmNfkaGe21ajoVfpfA==}
+  '@lovinsp/core@1.8.0':
+    resolution: {integrity: sha512-d0LcQXCj/wZPo3ckkDzB5657qBEycsQrLfcpbs0ytlHGsv5AunhRGQRU7kyihR4B7P9fWSEhb/q+tFtDI8OFTg==}
 
-  '@lovinsp/esbuild@1.4.12':
-    resolution: {integrity: sha512-8Ylia0Od1hrQsypv1QzenyygGYYTsU/4LFXL7xN8JtlQa4P11xo99p5EhyHOYjRNES6pt10lXtEGlDEA7eYpmA==}
+  '@lovinsp/esbuild@1.8.0':
+    resolution: {integrity: sha512-9HXS5AB3AWo5aG3+aE2fX1zlb35T4U3RMgenEmBQr2EiWwYErXf3x2WEnCPaDi/DTR1YEPLtmqTVFe+pX4Lutw==}
 
-  '@lovinsp/mako@1.4.12':
-    resolution: {integrity: sha512-YjCF84ZwZBRkQ3l9WmlKeH332QiTHl2yoxZbBJo7JEcmCesYXZalroS/T1/CSL1LVg83+8wJ8TyuysN4hyBjKA==}
+  '@lovinsp/mako@1.8.0':
+    resolution: {integrity: sha512-OKDDGTnr9im0K+n35xvlg4ZmNQcaUMSRAtwPLLQ/MBIyvj86R3f+oclzuHOAtq847WKTUACj/spZSZlvLd0c2A==}
 
-  '@lovinsp/turbopack@1.4.12':
-    resolution: {integrity: sha512-WS6p4k1dRQEoR1n/EamMhXLr0z32RVdTZyAeY6/EsY+FaQ9oHzdWSb6i7v8/VmF7ivza0t/LvlhhobqLUQndbw==}
+  '@lovinsp/turbopack@1.8.0':
+    resolution: {integrity: sha512-1UlxJiyqF5bmkqlpHRgFyXYHUGTpEJ+iC+rUfwCcG6rnTOjHn0QcsogPikXi+gUWtCy+eoycncv5R4yd4qaHiw==}
 
-  '@lovinsp/vite@1.4.12':
-    resolution: {integrity: sha512-qa2SvF/SIFBsl308q/P/Xphz8qED1JLXMJXMRYfHEwhXgwrsoSexj+WI+ypTRzRhYGB9+jNwE6Dg8I9+lKKEQQ==}
+  '@lovinsp/vite@1.8.0':
+    resolution: {integrity: sha512-8zMLQtTDrzX3k4B1aoBW3nTDW+vsjy865vKQ33gv2eWC/WnP08Fgq55adWU//67MBWH1yt7nqe5VmF3hrqsYAQ==}
 
-  '@lovinsp/webpack@1.4.12':
-    resolution: {integrity: sha512-BTZvccU6Y7AvfDPEsRNmhua9PfrrPmKhxO1v+ABpWuoeIBkjthgxH6zgx66cGiqy/jq/YEvGWIGfgwpVWGcXeQ==}
+  '@lovinsp/webpack@1.8.0':
+    resolution: {integrity: sha512-Jk3dhTR2guOFrDdsFOVef8JBrRwDMdwjrI9v2EOD57MSMQWc6q+2GwsEMs07VbgetQloxgYYs1wT8nhbZt7NRQ==}
 
   '@marijn/find-cluster-break@1.0.2':
     resolution: {integrity: sha512-l0h88YhZFyKdXIFNfSWpyjStDjGHwZ/U7iobcK1cQQD8sejsONdQtTVU+1wVN1PBw40PiiHB1vA5S7VTfQiP9g==}
@@ -1797,6 +1862,89 @@ packages:
     resolution: {integrity: sha512-jVA+/UpKL1vRLg6Hkao5jldawNmRo7mQYrZtNHMIVpLfLhDml5nMRUo/8MwoX2vNXvnaXNNMedrMfMugAVX1nA==}
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7
+
+  '@tauri-apps/api@2.11.1':
+    resolution: {integrity: sha512-M2FPuYND2m+wh5hfW9ZpSdxMPdEJovPBWwoHJmwUpysTYNHaOkVFN419m/K0LIgjb/7KU2vBgsUepJWugQCvAA==}
+
+  '@tauri-apps/cli-darwin-arm64@2.11.4':
+    resolution: {integrity: sha512-1ryOF3ZhpZ/nemHV5zVwBQBz9jDGKmKPvWPADOhc83ig0P4bMc2iER4NbC6r9sjeIZ6RVQ4g3RZIYvezhcl4TQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@tauri-apps/cli-darwin-x64@2.11.4':
+    resolution: {integrity: sha512-uFsGQAAfuyz1k/yGLmkWfkBlgKAqZfxqlHmLWx81QU27RJWfmbNHCIq8T8w1e+VClleIuZUjpHWfoE4E3DLo3A==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@tauri-apps/cli-linux-arm-gnueabihf@2.11.4':
+    resolution: {integrity: sha512-IaHZn5CdBL21oUmjiVOS1ctw6Ip1O0pjp70FwOWmYz1myWe0SY96ZIj2FYf7pT0m8bI2h/hrs5ZbEXXh44/MkQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm]
+    os: [linux]
+
+  '@tauri-apps/cli-linux-arm64-gnu@2.11.4':
+    resolution: {integrity: sha512-N41/ukTRVe6XSuUTESuFdGeOW2i7k62tK+6gHK5Kd5/q5RPvvi19GaWAVPPb9u95HSGmTChSolBfzynUsssFaA==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@tauri-apps/cli-linux-arm64-musl@2.11.4':
+    resolution: {integrity: sha512-v277UnT/fB64xAfSroL5N3Km3tLmvATWqJJw/wRI+g6o+HkeD0slyE7gOhNs1MbjE41R7bQOTxMVoL3aomUJmw==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@tauri-apps/cli-linux-riscv64-gnu@2.11.4':
+    resolution: {integrity: sha512-qqgNkQ2u1yZHxjhxsZaxUtRDW8dIqIYm33rx/mzwQv0SfY9x1B+iraj8vWeFiXjjSVVhEMepXSOts1TqPzvXNQ==}
+    engines: {node: '>= 10'}
+    cpu: [riscv64]
+    os: [linux]
+
+  '@tauri-apps/cli-linux-x64-gnu@2.11.4':
+    resolution: {integrity: sha512-2VRNWl84FOH0m2giiDkO2h0QXlcMJeX+zJDpI5kDIQAx6s+geF3v48F4DXfJez4GS/FdoDGnPnw1C2iYGbQ7bQ==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+
+  '@tauri-apps/cli-linux-x64-musl@2.11.4':
+    resolution: {integrity: sha512-o9GyhYor/nc7xarmwDE3ka2szuW3uuZzXjHWh64Q8YX5AtSgxdQkFWzrY4O8KiGtVNvFBI14H3Q49Qj5TOIP/A==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [linux]
+
+  '@tauri-apps/cli-win32-arm64-msvc@2.11.4':
+    resolution: {integrity: sha512-ld5Ehb598m0VkYyylRPNeCFsBe/km0jxis6KgMpl3IGY6I/i1RwQXO05I1AsXUXO2WC6AvB/Lw4qTf/asiuEiQ==}
+    engines: {node: '>= 10'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@tauri-apps/cli-win32-ia32-msvc@2.11.4':
+    resolution: {integrity: sha512-12Hxi0XX/H5VFxO/bGgHkFWhml9VMgEOu9CidjeCeTNQ1l6fpUlbiGgSP7CLI3PFtW9/FfbeHieZ+kyWK5H7CA==}
+    engines: {node: '>= 10'}
+    cpu: [ia32]
+    os: [win32]
+
+  '@tauri-apps/cli-win32-x64-msvc@2.11.4':
+    resolution: {integrity: sha512-+vDiqBIU5dMISg/wNvX3sF+ZHfgJGJ5T0AcO+EHNXV9GGAG+P5fzodlDXD3QdKCRgZxMoCm5PPvj3BqLNjBthw==}
+    engines: {node: '>= 10'}
+    cpu: [x64]
+    os: [win32]
+
+  '@tauri-apps/cli@2.11.4':
+    resolution: {integrity: sha512-R8xGtMpwyetawSqm9kYOuMmEqkhUbvcUy8n0aNXIxollKBLESUu5f4Fx+64hgASYm1H+jSWq6jCW6zqTnH6hqQ==}
+    engines: {node: '>= 10'}
+    hasBin: true
+
+  '@tauri-apps/plugin-deep-link@2.4.9':
+    resolution: {integrity: sha512-u0SKOUHnJ1wqeqXsDFq2+kASCBj9xxbG0g9XZWPy9SOmU4wXtp6b/wiYpm6oH6/5fBTQsLqnLhIvqLBRpgHJlA==}
+
+  '@tauri-apps/plugin-dialog@2.7.2':
+    resolution: {integrity: sha512-pX0IGm1I3I6wc+zeKYcq1GSqogK6okCNX5fOdaNU5ab1AjGS6l1E5wFNjEb7meg7ZFSp0JUs+0jQGQNyOvLrsg==}
+
+  '@tauri-apps/plugin-opener@2.5.4':
+    resolution: {integrity: sha512-1HnPkb+AmgO29HBazm4uPLKB+r7zzcTBW1d0fyYp1uP+jwtpoiNDGKMMzz58SFp49nOIrxdE3aUJtT57lfO9CQ==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -2834,8 +2982,8 @@ packages:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
     hasBin: true
 
-  lovinsp@1.4.12:
-    resolution: {integrity: sha512-KZIzVH7R+BN/9gQRrFkKGegf7X/5ofsMIaKoPLAfkFvA03nRj7SfDPYfQcuV5s9R4Srm9AlLENInu4xZPwyqvw==}
+  lovinsp@1.8.0:
+    resolution: {integrity: sha512-kRN5nDfyoYXBLqDZMldKzXv8j4743ANYTD7aLDcA6BI7zyh1EN1+QUf9nZKu//Hg6pTug1uNYCeoCMsGKjv/Lw==}
 
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
@@ -3961,7 +4109,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@lovinsp/core@1.4.12':
+  '@lovinsp/core@1.8.0':
     dependencies:
       '@vue/compiler-dom': 3.5.25
       chalk: 4.1.2
@@ -3971,35 +4119,35 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@lovinsp/esbuild@1.4.12':
+  '@lovinsp/esbuild@1.8.0':
     dependencies:
-      '@lovinsp/core': 1.4.12
+      '@lovinsp/core': 1.8.0
     transitivePeerDependencies:
       - supports-color
 
-  '@lovinsp/mako@1.4.12':
+  '@lovinsp/mako@1.8.0':
     dependencies:
-      '@lovinsp/core': 1.4.12
+      '@lovinsp/core': 1.8.0
     transitivePeerDependencies:
       - supports-color
 
-  '@lovinsp/turbopack@1.4.12':
+  '@lovinsp/turbopack@1.8.0':
     dependencies:
-      '@lovinsp/core': 1.4.12
-      '@lovinsp/webpack': 1.4.12
+      '@lovinsp/core': 1.8.0
+      '@lovinsp/webpack': 1.8.0
     transitivePeerDependencies:
       - supports-color
 
-  '@lovinsp/vite@1.4.12':
+  '@lovinsp/vite@1.8.0':
     dependencies:
-      '@lovinsp/core': 1.4.12
+      '@lovinsp/core': 1.8.0
       chalk: 4.1.1
     transitivePeerDependencies:
       - supports-color
 
-  '@lovinsp/webpack@1.4.12':
+  '@lovinsp/webpack@1.8.0':
     dependencies:
-      '@lovinsp/core': 1.4.12
+      '@lovinsp/core': 1.8.0
     transitivePeerDependencies:
       - supports-color
 
@@ -4946,6 +5094,67 @@ snapshots:
       '@tailwindcss/oxide': 4.1.18
       tailwindcss: 4.1.18
       vite: 5.4.21(@types/node@16.18.126)(lightningcss@1.30.2)
+
+  '@tauri-apps/api@2.11.1': {}
+
+  '@tauri-apps/cli-darwin-arm64@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-darwin-x64@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-arm-gnueabihf@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-arm64-gnu@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-arm64-musl@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-riscv64-gnu@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-x64-gnu@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-linux-x64-musl@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-win32-arm64-msvc@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-win32-ia32-msvc@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli-win32-x64-msvc@2.11.4':
+    optional: true
+
+  '@tauri-apps/cli@2.11.4':
+    optionalDependencies:
+      '@tauri-apps/cli-darwin-arm64': 2.11.4
+      '@tauri-apps/cli-darwin-x64': 2.11.4
+      '@tauri-apps/cli-linux-arm-gnueabihf': 2.11.4
+      '@tauri-apps/cli-linux-arm64-gnu': 2.11.4
+      '@tauri-apps/cli-linux-arm64-musl': 2.11.4
+      '@tauri-apps/cli-linux-riscv64-gnu': 2.11.4
+      '@tauri-apps/cli-linux-x64-gnu': 2.11.4
+      '@tauri-apps/cli-linux-x64-musl': 2.11.4
+      '@tauri-apps/cli-win32-arm64-msvc': 2.11.4
+      '@tauri-apps/cli-win32-ia32-msvc': 2.11.4
+      '@tauri-apps/cli-win32-x64-msvc': 2.11.4
+
+  '@tauri-apps/plugin-deep-link@2.4.9':
+    dependencies:
+      '@tauri-apps/api': 2.11.1
+
+  '@tauri-apps/plugin-dialog@2.7.2':
+    dependencies:
+      '@tauri-apps/api': 2.11.1
+
+  '@tauri-apps/plugin-opener@2.5.4':
+    dependencies:
+      '@tauri-apps/api': 2.11.1
 
   '@types/babel__core@7.20.5':
     dependencies:
@@ -6093,14 +6302,14 @@ snapshots:
     dependencies:
       js-tokens: 4.0.0
 
-  lovinsp@1.4.12:
+  lovinsp@1.8.0:
     dependencies:
-      '@lovinsp/core': 1.4.12
-      '@lovinsp/esbuild': 1.4.12
-      '@lovinsp/mako': 1.4.12
-      '@lovinsp/turbopack': 1.4.12
-      '@lovinsp/vite': 1.4.12
-      '@lovinsp/webpack': 1.4.12
+      '@lovinsp/core': 1.8.0
+      '@lovinsp/esbuild': 1.8.0
+      '@lovinsp/mako': 1.8.0
+      '@lovinsp/turbopack': 1.8.0
+      '@lovinsp/vite': 1.8.0
+      '@lovinsp/webpack': 1.8.0
       chalk: 4.1.1
     transitivePeerDependencies:
       - supports-color

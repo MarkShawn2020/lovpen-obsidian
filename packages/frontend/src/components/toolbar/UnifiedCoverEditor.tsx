@@ -6,6 +6,7 @@ import {CoverImageSource} from './cover/types';
 import {Slider} from '../ui/slider';
 import {Switch} from '../ui/switch';
 import {persistentStorageService} from '../../services/persistentStorage';
+import {getScopedClientStorageItem, setScopedClientStorageItem} from '../../services/qiniuUpload';
 
 interface CropArea {
 	x: number;
@@ -95,7 +96,7 @@ const serializableUrl = (url: string): string =>
 	url.startsWith('blob:') ? '' : url;
 
 const readPersistedEditorState = (): PersistedEditorState | null => {
-	const saved = localStorage.getItem(COVER_EDITOR_STORAGE_KEY);
+	const saved = getScopedClientStorageItem(COVER_EDITOR_STORAGE_KEY);
 	return saved ? JSON.parse(saved) as PersistedEditorState : null;
 };
 
@@ -234,7 +235,7 @@ export const UnifiedCoverEditor: React.FC<UnifiedCoverEditorProps> = ({
 				},
 			},
 		};
-		localStorage.setItem(COVER_EDITOR_STORAGE_KEY, JSON.stringify(persisted));
+		setScopedClientStorageItem(COVER_EDITOR_STORAGE_KEY, JSON.stringify(persisted));
 	}, [activeCover, drafts, isHydrated]);
 
 	useEffect(() => {

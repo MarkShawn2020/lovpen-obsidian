@@ -10,6 +10,7 @@ import {
 	PersonalInfo,
 	TemplateKit
 } from '../types';
+import {getDesktopAssetUrl, isDesktopRuntime} from './desktopBridge';
 
 const STORAGE_KEYS = {
 	FILES: 'lovpen-persistent-files',
@@ -28,6 +29,9 @@ export class PersistentStorageService {
 	private static instance: PersistentStorageService;
 	private obsidianVault: any;
 	private urlCache: Map<string, string> = new Map(); // 文件路径 -> blob URL 的缓存
+	private dataOwner: string | null | undefined;
+	private transientValues = new Map<string, string>();
+	private transientFiles = new Map<string, ArrayBuffer | Uint8Array>();
 
 	private constructor() {
 		this.obsidianVault = (window as any).app?.vault;
@@ -38,6 +42,48 @@ export class PersistentStorageService {
 			PersistentStorageService.instance = new PersistentStorageService();
 		}
 		return PersistentStorageService.instance;
+	}
+
+	setDataOwner(userId: string | null | undefined): void {
+		if (this.dataOwner === userId) return;
+		this.clearUrlCache();
+		this.transientValues.clear();
+		this.transientFiles.clear();
+		this.dataOwner = userId;
+	}
+
+	private getStorageKey(key: string): string {
+		return this.dataOwner ? `${key}:user:${this.dataOwner}` : key;
+	}
+
+	private readValue(key: string): string | null {
+		if (this.dataOwner === null) return this.transientValues.get(key) ?? null;
+		return localStorage.getItem(this.getStorageKey(key));
+	}
+
+	private writeValue(key: string, value: string): void {
+		if (this.dataOwner === null) {
+			this.transientValues.set(key, value);
+			return;
+		}
+		localStorage.setItem(this.getStorageKey(key), value);
+	}
+
+	private removeValue(key: string): void {
+		if (this.dataOwner === null) {
+			this.transientValues.delete(key);
+			return;
+		}
+		localStorage.removeItem(this.getStorageKey(key));
+	}
+
+	private getFilePath(directory: string, fileName: string): string {
+		if (!this.dataOwner) return `${directory}/${fileName}`;
+		return `${directory}/users/${this.dataOwner}/${fileName}`;
+	}
+
+	private assertDataOwner(expectedOwner: string | null | undefined): void {
+		if (this.dataOwner !== expectedOwner) throw new Error('数据空间已切换，请重新执行当前操作');
 	}
 
 	private openWebFileDb(): Promise<IDBDatabase> {
@@ -55,6 +101,10 @@ export class PersistentStorageService {
 	}
 
 	private async writeWebFile(path: string, data: ArrayBuffer | Uint8Array): Promise<void> {
+		if (this.dataOwner === null) {
+			this.transientFiles.set(path, data);
+			return;
+		}
 		const db = await this.openWebFileDb();
 		await new Promise<void>((resolve, reject) => {
 			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readwrite');
@@ -66,6 +116,11 @@ export class PersistentStorageService {
 	}
 
 	private async readWebFile(path: string): Promise<ArrayBuffer | Uint8Array> {
+		if (this.dataOwner === null) {
+			const data = this.transientFiles.get(path);
+			if (!data) throw new Error(`文件不存在: ${path}`);
+			return data;
+		}
 		const db = await this.openWebFileDb();
 		const data = await new Promise<ArrayBuffer | Uint8Array>((resolve, reject) => {
 			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readonly');
@@ -84,6 +139,10 @@ export class PersistentStorageService {
 	}
 
 	private async deleteWebFile(path: string): Promise<void> {
+		if (this.dataOwner === null) {
+			this.transientFiles.delete(path);
+			return;
+		}
 		const db = await this.openWebFileDb();
 		await new Promise<void>((resolve, reject) => {
 			const transaction = db.transaction(WEB_FILE_STORE_NAME, 'readwrite');
@@ -95,15 +154,17 @@ export class PersistentStorageService {
 	}
 
 	async saveFile(file: File, customName?: string): Promise<PersistentFile> {
+		const dataOwner = this.dataOwner;
 		const id = this.generateId();
 		const name = customName || file.name;
-		const fileName = `lovpen-files/${id}-${name}`;
+		const fileName = this.getFilePath('lovpen-files', `${id}-${name}`);
 
 		try {
 			// 确保目录存在
 			await this.ensureDirectoryExists('lovpen-files');
 
 			const arrayBuffer = await file.arrayBuffer();
+			this.assertDataOwner(dataOwner);
 			const uint8Array = new Uint8Array(arrayBuffer);
 
 			if (this.obsidianVault?.adapter?.write) {
@@ -123,7 +184,7 @@ export class PersistentStorageService {
 				// 不保存 blob，因为它无法序列化到 localStorage
 			};
 
-			await this.addFileToIndex(persistentFile);
+			await this.addFileToIndex(persistentFile, dataOwner);
 			return persistentFile;
 		} catch (error) {
 			console.error('保存文件失败:', error);
@@ -132,12 +193,14 @@ export class PersistentStorageService {
 	}
 
 	async saveProjectFile(file: File, customName?: string): Promise<PersistentFile> {
+		const dataOwner = this.dataOwner;
 		const id = this.generateId();
 		const name = (customName || file.name).replace(/[\\/]/g, '-');
-		const fileName = `lovpen-source-files/${id}-${name}`;
+		const fileName = this.getFilePath('lovpen-source-files', `${id}-${name}`);
 
 		await this.ensureDirectoryExists('lovpen-source-files');
 		const arrayBuffer = await file.arrayBuffer();
+		this.assertDataOwner(dataOwner);
 		const uint8Array = new Uint8Array(arrayBuffer);
 
 		if (this.obsidianVault?.adapter?.writeBinary) {
@@ -147,6 +210,7 @@ export class PersistentStorageService {
 		} else {
 			await this.writeWebFile(fileName, uint8Array);
 		}
+		this.assertDataOwner(dataOwner);
 
 		return {
 			id,
@@ -172,8 +236,9 @@ export class PersistentStorageService {
 	}
 
 	async saveFileFromUrl(url: string, name: string, type: string): Promise<PersistentFile> {
+		const dataOwner = this.dataOwner;
 		const id = this.generateId();
-		const fileName = `lovpen-files/${id}-${name}`;
+		const fileName = this.getFilePath('lovpen-files', `${id}-${name}`);
 
 		try {
 			// 确保目录存在
@@ -198,6 +263,7 @@ export class PersistentStorageService {
 			}
 
 			const uint8Array = new Uint8Array(arrayBuffer);
+			this.assertDataOwner(dataOwner);
 
 			if (this.obsidianVault?.adapter?.write) {
 				await this.obsidianVault.adapter.write(fileName, uint8Array);
@@ -215,7 +281,7 @@ export class PersistentStorageService {
 				lastUsed: new Date().toISOString()
 			};
 
-			await this.addFileToIndex(persistentFile);
+			await this.addFileToIndex(persistentFile, dataOwner);
 			return persistentFile;
 		} catch (error) {
 			console.error('从URL保存文件失败:', error);
@@ -225,7 +291,7 @@ export class PersistentStorageService {
 
 	async getFiles(): Promise<PersistentFile[]> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.FILES);
+			const stored = this.readValue(STORAGE_KEYS.FILES);
 			return stored ? JSON.parse(stored) : [];
 		} catch (error) {
 			console.error('获取文件列表失败:', error);
@@ -256,7 +322,7 @@ export class PersistentStorageService {
 			}
 
 			const updatedFiles = files.filter(f => f.id !== id);
-			localStorage.setItem(STORAGE_KEYS.FILES, JSON.stringify(updatedFiles));
+			this.writeValue(STORAGE_KEYS.FILES, JSON.stringify(updatedFiles));
 		} catch (error) {
 			console.error('删除文件失败:', error);
 			throw error;
@@ -275,6 +341,10 @@ export class PersistentStorageService {
 
 			if (!file.path) {
 				throw new Error('文件路径不存在');
+			}
+
+			if (file.storage === 'desktop' && isDesktopRuntime()) {
+				return getDesktopAssetUrl(file.path);
 			}
 
 			// 检查缓存中是否已有有效的 URL
@@ -416,7 +486,7 @@ export class PersistentStorageService {
 
 		if (fileIndex !== -1) {
 			files[fileIndex].lastUsed = new Date().toISOString();
-			localStorage.setItem(STORAGE_KEYS.FILES, JSON.stringify(files));
+			this.writeValue(STORAGE_KEYS.FILES, JSON.stringify(files));
 		}
 	}
 
@@ -436,7 +506,7 @@ export class PersistentStorageService {
 
 		files[fileIndex].isPinned = true;
 		files[fileIndex].pinnedAt = new Date().toISOString();
-		localStorage.setItem(STORAGE_KEYS.FILES, JSON.stringify(files));
+		this.writeValue(STORAGE_KEYS.FILES, JSON.stringify(files));
 	}
 
 	async unpinFile(id: string): Promise<void> {
@@ -446,7 +516,7 @@ export class PersistentStorageService {
 		if (fileIndex !== -1) {
 			files[fileIndex].isPinned = false;
 			delete files[fileIndex].pinnedAt;
-			localStorage.setItem(STORAGE_KEYS.FILES, JSON.stringify(files));
+			this.writeValue(STORAGE_KEYS.FILES, JSON.stringify(files));
 		}
 	}
 
@@ -478,7 +548,7 @@ export class PersistentStorageService {
 
 	async getTemplateKits(): Promise<PersistentTemplateKit[]> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.TEMPLATE_KITS);
+			const stored = this.readValue(STORAGE_KEYS.TEMPLATE_KITS);
 			return stored ? JSON.parse(stored) : [];
 		} catch (error) {
 			console.error('获取模板套装列表失败:', error);
@@ -490,7 +560,7 @@ export class PersistentStorageService {
 		try {
 			const kits = await this.getTemplateKits();
 			const updatedKits = kits.filter(k => k.id !== id);
-			localStorage.setItem(STORAGE_KEYS.TEMPLATE_KITS, JSON.stringify(updatedKits));
+			this.writeValue(STORAGE_KEYS.TEMPLATE_KITS, JSON.stringify(updatedKits));
 		} catch (error) {
 			console.error('删除模板套装失败:', error);
 			throw error;
@@ -517,7 +587,7 @@ export class PersistentStorageService {
 				configs.push(persistentConfig);
 			}
 
-			localStorage.setItem(STORAGE_KEYS.PLUGIN_CONFIGS, JSON.stringify(configs));
+			this.writeValue(STORAGE_KEYS.PLUGIN_CONFIGS, JSON.stringify(configs));
 			return persistentConfig;
 		} catch (error) {
 			console.error('保存插件配置失败:', error);
@@ -527,7 +597,7 @@ export class PersistentStorageService {
 
 	async getPluginConfigs(): Promise<PersistentPluginConfig[]> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.PLUGIN_CONFIGS);
+			const stored = this.readValue(STORAGE_KEYS.PLUGIN_CONFIGS);
 			return stored ? JSON.parse(stored) : [];
 		} catch (error) {
 			console.error('获取插件配置失败:', error);
@@ -549,7 +619,7 @@ export class PersistentStorageService {
 				updatedAt: new Date().toISOString()
 			};
 
-			localStorage.setItem(STORAGE_KEYS.PERSONAL_INFO, JSON.stringify(persistentInfo));
+			this.writeValue(STORAGE_KEYS.PERSONAL_INFO, JSON.stringify(persistentInfo));
 			return persistentInfo;
 		} catch (error) {
 			console.error('保存个人信息失败:', error);
@@ -559,7 +629,7 @@ export class PersistentStorageService {
 
 	async getPersonalInfo(): Promise<PersistentPersonalInfo | null> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.PERSONAL_INFO);
+			const stored = this.readValue(STORAGE_KEYS.PERSONAL_INFO);
 			return stored ? JSON.parse(stored) : null;
 		} catch (error) {
 			console.error('获取个人信息失败:', error);
@@ -576,7 +646,7 @@ export class PersistentStorageService {
 				updatedAt: new Date().toISOString()
 			};
 
-			localStorage.setItem(STORAGE_KEYS.ARTICLE_INFO, JSON.stringify(persistentInfo));
+			this.writeValue(STORAGE_KEYS.ARTICLE_INFO, JSON.stringify(persistentInfo));
 			return persistentInfo;
 		} catch (error) {
 			console.error('保存文章信息失败:', error);
@@ -586,7 +656,7 @@ export class PersistentStorageService {
 
 	async getArticleInfo(): Promise<PersistentArticleInfo | null> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.ARTICLE_INFO);
+			const stored = this.readValue(STORAGE_KEYS.ARTICLE_INFO);
 			return stored ? JSON.parse(stored) : null;
 		} catch (error) {
 			console.error('获取文章信息失败:', error);
@@ -610,7 +680,7 @@ export class PersistentStorageService {
 				updatedAt: new Date().toISOString()
 			};
 
-			localStorage.setItem(STORAGE_KEYS.STYLE_SETTINGS, JSON.stringify(persistentSettings));
+			this.writeValue(STORAGE_KEYS.STYLE_SETTINGS, JSON.stringify(persistentSettings));
 			return persistentSettings;
 		} catch (error) {
 			console.error('保存样式设置失败:', error);
@@ -620,7 +690,7 @@ export class PersistentStorageService {
 
 	async getStyleSettings(): Promise<PersistentStyleSettings | null> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.STYLE_SETTINGS);
+			const stored = this.readValue(STORAGE_KEYS.STYLE_SETTINGS);
 			return stored ? JSON.parse(stored) : null;
 		} catch (error) {
 			console.error('获取样式设置失败:', error);
@@ -650,7 +720,7 @@ export class PersistentStorageService {
 
 	async getCovers(): Promise<PersistentCover[]> {
 		try {
-			const stored = localStorage.getItem(STORAGE_KEYS.COVERS);
+			const stored = this.readValue(STORAGE_KEYS.COVERS);
 			return stored ? JSON.parse(stored) : [];
 		} catch (error) {
 			console.error('获取封面列表失败:', error);
@@ -662,7 +732,7 @@ export class PersistentStorageService {
 		try {
 			const covers = await this.getCovers();
 			const updatedCovers = covers.filter(cover => cover.id !== id);
-			localStorage.setItem(STORAGE_KEYS.COVERS, JSON.stringify(updatedCovers));
+			this.writeValue(STORAGE_KEYS.COVERS, JSON.stringify(updatedCovers));
 		} catch (error) {
 			console.error('删除封面失败:', error);
 			throw error;
@@ -673,7 +743,7 @@ export class PersistentStorageService {
 	async clearAllPersistentData(): Promise<void> {
 		try {
 			Object.values(STORAGE_KEYS).forEach(key => {
-				localStorage.removeItem(key);
+				this.removeValue(key);
 			});
 			console.log('清空所有持久化数据完成');
 		} catch (error) {
@@ -715,22 +785,27 @@ export class PersistentStorageService {
 		}
 	}
 
-	private async addFileToIndex(file: PersistentFile): Promise<void> {
+	private async addFileToIndex(
+		file: PersistentFile,
+		expectedOwner: string | null | undefined = this.dataOwner
+	): Promise<void> {
+		this.assertDataOwner(expectedOwner);
 		const files = await this.getFiles();
+		this.assertDataOwner(expectedOwner);
 		files.push(file);
-		localStorage.setItem(STORAGE_KEYS.FILES, JSON.stringify(files));
+		this.writeValue(STORAGE_KEYS.FILES, JSON.stringify(files));
 	}
 
 	private async addCoverToIndex(cover: PersistentCover): Promise<void> {
 		const covers = await this.getCovers();
 		covers.push(cover);
-		localStorage.setItem(STORAGE_KEYS.COVERS, JSON.stringify(covers));
+		this.writeValue(STORAGE_KEYS.COVERS, JSON.stringify(covers));
 	}
 
 	private async addTemplateKitToIndex(kit: PersistentTemplateKit): Promise<void> {
 		const kits = await this.getTemplateKits();
 		kits.push(kit);
-		localStorage.setItem(STORAGE_KEYS.TEMPLATE_KITS, JSON.stringify(kits));
+		this.writeValue(STORAGE_KEYS.TEMPLATE_KITS, JSON.stringify(kits));
 	}
 
 	private generateId(): string {

@@ -158,6 +158,22 @@ const CloudStorageSettingsSection: React.FC<{
 				{/* 展开配置区域 */}
 				{expanded && (
 					<div className="border-t border-[#E8E6DC] p-4 space-y-4 bg-[#F9F9F7]/50">
+						<div className="flex items-center justify-between gap-4 rounded-lg border border-[#E1DCCC] bg-white/70 p-3">
+							<div className="min-w-0">
+								<p className="text-xs font-medium text-[#181818]">自动上传文档素材</p>
+								<p className="mt-0.5 text-[11px] leading-relaxed text-[#6E675D]">
+									导入或粘贴 Markdown 后，在后台上传已找到的本地依赖
+								</p>
+							</div>
+							<Switch
+								checked={cloudSettings.autoUploadLocalAssets ?? false}
+								disabled={!cloudSettings.enabled || !isConfigComplete}
+								onCheckedChange={(checked) => onSettingsChange({
+									...cloudSettings,
+									autoUploadLocalAssets: checked
+								})}
+							/>
+						</div>
 						{/* 配置不完整警告 */}
 						{cloudSettings.enabled && !isConfigComplete && (
 							<div className="flex items-start gap-2 p-3 bg-amber-50 border border-amber-200 rounded-lg">

@@ -6,6 +6,7 @@ interface TocHeading {
 
 export type TocRenderMode = 'text' | 'link';
 export type TocMarkerStyle = 'bullet' | 'number';
+export type TocInsertionPosition = 'document-start' | 'before-first-heading';
 export type HeadingNumberStyle = 'decimal' | 'decimal-leading-zero' | 'chinese' | 'chinese-chapter';
 export type PreviewRenderPluginId =
 	'code-block-scale' |
@@ -22,6 +23,7 @@ export interface GeneratedTocOptions {
 	minLevel?: number;
 	maxLevel?: number;
 	title?: string;
+	insertionPosition?: TocInsertionPosition;
 }
 
 interface NormalizedTocOptions {
@@ -30,6 +32,7 @@ interface NormalizedTocOptions {
 	minLevel: number;
 	maxLevel: number;
 	title: string;
+	insertionPosition: TocInsertionPosition;
 }
 
 export interface LinkFootnotesOptions {
@@ -68,6 +71,7 @@ export interface PreviewRenderPluginSettings {
 	tocMinLevel?: number;
 	tocMaxLevel?: number;
 	tocTitle?: string;
+	tocInsertionPosition?: TocInsertionPosition;
 	linkFootnotesSkipInternalAnchors?: boolean;
 }
 
@@ -100,7 +104,10 @@ const normalizeTocOptions = (options: GeneratedTocOptions = {}): NormalizedTocOp
 		maxLevel: Math.max(minLevel, maxLevel),
 		title: typeof options.title === 'string' && options.title.trim()
 			? options.title.trim()
-			: '目录'
+			: '目录',
+		insertionPosition: options.insertionPosition === 'before-first-heading'
+			? 'before-first-heading'
+			: 'document-start'
 	};
 };
 
@@ -332,7 +339,11 @@ export const applyGeneratedToc = (html: string, options?: GeneratedTocOptions): 
 	});
 
 	toc.appendChild(list);
-	article.insertBefore(toc, article.firstChild);
+	if (tocOptions.insertionPosition === 'before-first-heading') {
+		headings[0].element.before(toc);
+	} else {
+		article.insertBefore(toc, article.firstChild);
+	}
 
 	return container.innerHTML;
 };
@@ -666,7 +677,8 @@ export const applyPreviewRenderPlugins = (
 				markerStyle: settings.tocMarkerStyle,
 				minLevel: settings.tocMinLevel,
 				maxLevel: settings.tocMaxLevel,
-				title: settings.tocTitle
+				title: settings.tocTitle,
+				insertionPosition: settings.tocInsertionPosition
 			});
 		}
 		if (plugin.id === 'link-footnotes') {

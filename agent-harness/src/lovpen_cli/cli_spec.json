@@ -5,7 +5,7 @@
   "slug": "lovpen",
   "command": "lovpen-cli",
   "package": "lovpen_cli",
-  "version": "0.2.0",
+  "version": "0.26.0",
   "description": "Render Lovpen Markdown as standalone HTML or browser-derived WeChat clipboard HTML and inspect its built-in publishing resources.",
   "python_dependencies": [],
   "project": {

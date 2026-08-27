@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.26.0] - 2026-08-27
+
+- 新增 Lovpen Desktop，支持原生文件选择、Markdown/PDF 拖放导入、本地关联素材管理与桌面登录回调
+- 独立 Web 工作台升级为账号隔离的项目空间，支持稳定会话、文章独立 URL、访客提示与本地素材上传
+- 新增可安装的 Lovpen Agent Skill 与真实渲染 CLI，可输出独立 HTML 或与微信公众号复制链一致的内联 HTML
+- 统一 Web、Desktop、Obsidian 与 Agent Skill 的版本和发布制品，并将官网入口迁移到 `pen.lovstudio.ai`
+- 优化微信公众号复制、封面编辑与桌面全屏布局，修复登录状态和持久化数据在账号切换时相互污染的问题
+
 ## [0.25.7] - 2026-08-12
 
 - 新增 PDF 转 Markdown 与原文查看，支持从独立工作台导入 PDF 内容

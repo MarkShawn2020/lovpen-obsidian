@@ -1,3 +1,3 @@
-import {atomWithStorage} from 'jotai/utils';
+import {atom} from 'jotai';
 
-export const guestModeAtom = atomWithStorage('guestMode', false);
+export const guestModeAtom = atom(false);

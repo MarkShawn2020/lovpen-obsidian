@@ -6,6 +6,7 @@ import {persistentStorageService} from '../../services/persistentStorage';
 import {CoverAspectRatio, CoverImageSource} from "@/components/toolbar/cover/types";
 import {logger} from "../../../../shared/src/logger";
 import {imageGenerationService} from '@/services/imageGenerationService';
+import {getScopedClientStorageItem, setScopedClientStorageItem} from '../../services/qiniuUpload';
 
 interface ExtractedImage {
 	src: string;
@@ -52,7 +53,7 @@ export const CoverEditor: React.FC<CoverEditorProps> = ({
 	const [activeTab, setActiveTab] = useState<CoverImageSource>(() => {
 		try {
 			const storageKey = `lovpen-cover-editor-active-tab-${coverNumber}`;
-			const saved = localStorage.getItem(storageKey) as CoverImageSource;
+			const saved = getScopedClientStorageItem(storageKey) as CoverImageSource;
 			return saved || 'article';
 		} catch {
 			return 'article';
@@ -69,7 +70,7 @@ export const CoverEditor: React.FC<CoverEditorProps> = ({
 		const loadPersistedData = async () => {
 			try {
 				const storageKey = `cover-editor-${coverNumber}`;
-				const saved = localStorage.getItem(storageKey);
+				const saved = getScopedClientStorageItem(storageKey);
 				if (saved) {
 					const data = JSON.parse(saved);
 					setActiveTab(data.activeTab || 'article');
@@ -102,7 +103,7 @@ export const CoverEditor: React.FC<CoverEditorProps> = ({
 				description,
 				updatedAt: new Date().toISOString()
 			};
-			localStorage.setItem(storageKey, JSON.stringify(data));
+			setScopedClientStorageItem(storageKey, JSON.stringify(data));
 			logger.debug(`[CoverEditor] 保存封面${coverNumber}持久化数据`);
 		} catch (error) {
 			logger.error(`[CoverEditor] 保存封面${coverNumber}持久化数据失败:`, error);
@@ -258,7 +259,7 @@ export const CoverEditor: React.FC<CoverEditorProps> = ({
 				// 持久化保存选中的tab
 				try {
 					const storageKey = `lovpen-cover-editor-active-tab-${coverNumber}`;
-					localStorage.setItem(storageKey, tabValue);
+					setScopedClientStorageItem(storageKey, tabValue);
 				} catch (error) {
 					console.warn('Failed to save cover editor tab to localStorage:', error);
 				}

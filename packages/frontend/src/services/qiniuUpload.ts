@@ -10,9 +10,39 @@ export const QINIU_UPLOAD_HOSTS: Record<CloudStorageSettings['qiniu']['region'],
 
 export const UPLOADED_IMAGES_STORAGE_KEY = 'lovpen-uploaded-images';
 
+let uploadedImagesOwner: string | null | undefined;
+const transientClientStorage = new Map<string, string>();
+
+export const setUploadedImagesOwner = (userId: string | null | undefined) => {
+	if (uploadedImagesOwner === userId) return;
+	uploadedImagesOwner = userId;
+	transientClientStorage.clear();
+	window.dispatchEvent(new Event('lovpen-images-updated'));
+};
+
+export const getScopedClientStorageItem = (key: string): string | null => uploadedImagesOwner === null
+	? transientClientStorage.get(key) ?? null
+	: localStorage.getItem(uploadedImagesOwner ? `${key}:user:${uploadedImagesOwner}` : key);
+
+export const setScopedClientStorageItem = (key: string, value: string) => {
+	if (uploadedImagesOwner === null) {
+		transientClientStorage.set(key, value);
+		return;
+	}
+	localStorage.setItem(uploadedImagesOwner ? `${key}:user:${uploadedImagesOwner}` : key, value);
+};
+
+export const removeScopedClientStorageItem = (key: string) => {
+	if (uploadedImagesOwner === null) {
+		transientClientStorage.delete(key);
+		return;
+	}
+	localStorage.removeItem(uploadedImagesOwner ? `${key}:user:${uploadedImagesOwner}` : key);
+};
+
 export const getUploadedImages = (): UploadedImage[] => {
 	try {
-		const data = localStorage.getItem(UPLOADED_IMAGES_STORAGE_KEY);
+		const data = getScopedClientStorageItem(UPLOADED_IMAGES_STORAGE_KEY);
 		return data ? JSON.parse(data) : [];
 	} catch {
 		return [];
@@ -20,7 +50,7 @@ export const getUploadedImages = (): UploadedImage[] => {
 };
 
 export const saveUploadedImages = (images: UploadedImage[]) => {
-	localStorage.setItem(UPLOADED_IMAGES_STORAGE_KEY, JSON.stringify(images));
+	setScopedClientStorageItem(UPLOADED_IMAGES_STORAGE_KEY, JSON.stringify(images));
 	window.dispatchEvent(new Event('lovpen-images-updated'));
 };
 

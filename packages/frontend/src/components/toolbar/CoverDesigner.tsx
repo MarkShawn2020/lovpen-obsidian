@@ -9,9 +9,13 @@ import {persistentStorageService} from '../../services/persistentStorage';
 import {imageGenerationService} from '../../services/imageGenerationService';
 import {ViteReactSettings, UploadedImage} from '../../types';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '../ui/select';
+import {
+	getScopedClientStorageItem,
+	getUploadedImages,
+	removeScopedClientStorageItem,
+	setScopedClientStorageItem
+} from '../../services/qiniuUpload';
 
-// 本地存储键名（与 Toolbar 共用）
-const UPLOADED_IMAGES_STORAGE_KEY = 'lovpen-uploaded-images';
 const AI_GENERATION_STATE_KEY = 'lovpen-ai-generation-state';
 
 // AI 图片生成模型
@@ -44,7 +48,7 @@ interface AIGenerationState {
 // 获取 AI 生成状态
 const getAIGenerationState = (): Partial<AIGenerationState> => {
 	try {
-		const data = localStorage.getItem(AI_GENERATION_STATE_KEY);
+		const data = getScopedClientStorageItem(AI_GENERATION_STATE_KEY);
 		return data ? JSON.parse(data) : {};
 	} catch {
 		return {};
@@ -60,19 +64,9 @@ const saveAIGenerationState = (state: Partial<AIGenerationState>) => {
 		if (merged.aiGeneratedImageIds && merged.aiGeneratedImageIds.length > 10) {
 			merged.aiGeneratedImageIds = merged.aiGeneratedImageIds.slice(0, 10);
 		}
-		localStorage.setItem(AI_GENERATION_STATE_KEY, JSON.stringify(merged));
+		setScopedClientStorageItem(AI_GENERATION_STATE_KEY, JSON.stringify(merged));
 	} catch (error) {
 		logger.error('[CoverDesigner] 保存 AI 生成状态失败:', error);
-	}
-};
-
-// 获取已上传图片列表
-const getUploadedImages = (): UploadedImage[] => {
-	try {
-		const data = localStorage.getItem(UPLOADED_IMAGES_STORAGE_KEY);
-		return data ? JSON.parse(data) : [];
-	} catch {
-		return [];
 	}
 };
 
@@ -435,7 +429,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 	const loadCoverData = useCallback(async (coverNumber: 1 | 2) => {
 		try {
 			const storageKey = `cover-designer-preview-${coverNumber}`;
-			const saved = localStorage.getItem(storageKey);
+			const saved = getScopedClientStorageItem(storageKey);
 
 			if (!saved) return;
 
@@ -465,7 +459,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 				}
 			} else {
 				// 所有封面都无法恢复，清空持久化数据
-				localStorage.removeItem(storageKey);
+				removeScopedClientStorageItem(storageKey);
 				logger.info(`[CoverDesigner] 清空封面${coverNumber}无效的持久化数据`);
 			}
 		} catch (error) {
@@ -478,8 +472,8 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 		const loadPersistedData = async () => {
 			// 临时：清空可能损坏的缓存数据用于调试
 			if (window.location.search.includes('clear-cover-cache')) {
-				localStorage.removeItem('cover-designer-preview-1');
-				localStorage.removeItem('cover-designer-preview-2');
+				removeScopedClientStorageItem('cover-designer-preview-1');
+				removeScopedClientStorageItem('cover-designer-preview-2');
 				return;
 			}
 
@@ -519,10 +513,10 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 				savedAt: new Date().toISOString()
 			};
 
-			localStorage.setItem(storageKey, JSON.stringify(persistData));
+			setScopedClientStorageItem(storageKey, JSON.stringify(persistData));
 
 			// 验证保存成功
-			const saved = localStorage.getItem(storageKey);
+			const saved = getScopedClientStorageItem(storageKey);
 			console.log(`[CoverDesigner] 保存封面${coverNum}`, {
 				storageKey,
 				imageUrl: coverData.imageUrl?.substring(0, 80),
@@ -628,7 +622,7 @@ export const CoverDesigner: React.FC<CoverDesignerProps> = ({
 		// 清空持久化数据
 		try {
 			const storageKey = `cover-designer-preview-${coverNumber}`;
-			localStorage.removeItem(storageKey);
+			removeScopedClientStorageItem(storageKey);
 			logger.debug(`[CoverDesigner] 清空封面${coverNumber}持久化数据`);
 		} catch (error) {
 			logger.error(`[CoverDesigner] 清空封面${coverNumber}持久化数据失败:`, error);

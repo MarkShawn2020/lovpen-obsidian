@@ -1,0 +1,56 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Lovpen",
+	"version": "0.26.0",
+	"identifier": "ai.lovstudio.lovpen",
+	"build": {
+		"beforeDevCommand": "pnpm --dir ../web dev:desktop",
+		"devUrl": "http://127.0.0.1:3413",
+		"beforeBuildCommand": "pnpm --dir ../web build:desktop",
+		"frontendDist": "../../web/dist"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "Lovpen",
+				"width": 1280,
+				"height": 820,
+				"minWidth": 1000,
+				"minHeight": 650,
+				"center": true,
+				"resizable": true,
+				"dragDropEnabled": true
+			}
+		],
+		"security": {
+			"csp": null,
+			"assetProtocol": {
+				"enable": true,
+				"scope": ["$APPDATA/lovpen-assets/**"]
+			}
+		}
+	},
+	"plugins": {
+		"deep-link": {
+			"desktop": {
+				"schemes": ["lovpen"]
+			}
+		}
+	},
+	"bundle": {
+		"active": true,
+		"targets": "all",
+		"category": "Productivity",
+		"icon": [
+			"icons/32x32.png",
+			"icons/128x128.png",
+			"icons/128x128@2x.png",
+			"icons/icon.icns",
+			"icons/icon.ico"
+		],
+		"macOS": {
+			"minimumSystemVersion": "10.15"
+		}
+	}
+}

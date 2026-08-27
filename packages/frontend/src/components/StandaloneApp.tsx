@@ -1,16 +1,25 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {useCallback, useDeferredValue, useEffect, useMemo, useRef, useState} from 'react';
+import {useSetAtom} from 'jotai';
 import {domToPng} from 'modern-screenshot';
 import {LOVPEN_WECHAT_COPY_ROOT_SELECTOR, applyCodeBlockScale, extractWechatClipboardHTML, findScreenshotElement, isPreviewRenderPluginEnabled, normalizePreviewRenderPlugins} from '@lovpen/shared';
 import type {Template} from '@lovpen/shared';
 import {LovpenReactBridge} from './LovpenReactBridge';
 import {AvatarPreview} from './ui/AvatarPreview';
 import {LovpenLogo} from './ui/LovpenLogo';
-import {defaultArticleInfo, defaultPersonalInfo, defaultSettings} from '../store/atoms';
+import {
+	articleInfoAtom,
+	defaultArticleInfo,
+	defaultPersonalInfo,
+	defaultSettings,
+	personalInfoAtom,
+	setAtomStorageOwner,
+	settingsAtom
+} from '../store/atoms';
 import type {ArticleInfoData, PersistentFile, PersonalInfo, ViteReactSettings} from '../types';
 import {webAdapter} from '../adapters/web-adapter';
 import {useAuth} from '../hooks/useAuth';
-import {supabase} from '../integrations/supabase/client';
-import type {Json, Tables, TablesInsert} from '../integrations/supabase/types';
+import {supabase} from '@lovpen/api';
+import type {Json, Tables, TablesInsert} from '@lovpen/api';
 import {persistentStorageService} from '../services/persistentStorage';
 import {
 	STANDALONE_SAMPLE_MARKDOWN,
@@ -23,6 +32,7 @@ import {
 	getUploadedImages,
 	isCloudConfigComplete,
 	saveUploadedImages,
+	setUploadedImagesOwner,
 	uploadToQiniu
 } from '../services/qiniuUpload';
 import {
@@ -33,7 +43,23 @@ import {
 	materializePdfAssetUrls
 } from '../services/pdfImport';
 import type {PdfImportProgress, PersistedPdfVisualPage} from '../services/pdfImport';
-import {ArrowLeft, Cloud, CopyPlus, Download, Eye, FilePlus2, FileSearch, FileText, FolderOpen, LoaderCircle, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
+import {
+	extractMarkdownAssetReferences,
+	getImageDimensions,
+	materializeMarkdownAssetUrls,
+	replaceMarkdownAssetsWithCloudUrls,
+	resolveMarkdownAssetFiles
+} from '../services/markdownAssets';
+import type {MarkdownImportFile, MarkdownLocalAsset} from '../services/markdownAssets';
+import {
+	connectDesktopDocumentDrop,
+	importDesktopMarkdown,
+	importDesktopMarkdownDependencies,
+	isDesktopRuntime,
+	pickDesktopDocumentPath,
+	readDesktopPdf
+} from '../services/desktopBridge';
+import {ArrowLeft, Check, CircleAlert, Cloud, CloudUpload, CopyPlus, Download, Eye, FilePlus2, FileSearch, FileText, FolderInput, FolderOpen, Images, LoaderCircle, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -54,12 +80,12 @@ import {
 import {defaultCloudStorageSettings} from '../types';
 import packageJson from '../../package.json';
 
-const MARKDOWN_STORAGE_KEY = 'lovpen-standalone-markdown';
+persistentStorageService.setDataOwner(null);
+setUploadedImagesOwner(null);
+setAtomStorageOwner(null);
+
 const PROJECTS_STORAGE_KEY = 'lovpen-standalone-projects';
 const ACTIVE_PROJECT_STORAGE_KEY = 'lovpen-standalone-active-project';
-const SETTINGS_STORAGE_KEY = 'lovpen-settings';
-const PERSONAL_INFO_STORAGE_KEY = 'lovpen-personal-info';
-const ARTICLE_INFO_STORAGE_KEY = 'lovpen-article-info';
 const EDITOR_WIDTH_STORAGE_KEY = 'lovpen-standalone-editor-width';
 const EDITOR_HEIGHT_STORAGE_KEY = 'lovpen-standalone-editor-height';
 const PROJECT_LIST_WIDTH_STORAGE_KEY = 'lovpen-standalone-project-list-width';
@@ -85,6 +111,7 @@ const DOCUMENT_TEMPLATE_PREVIEW_MARGIN = 16;
 const AUTO_SAVE_NOTICE_TIMEOUT = 1600;
 const FREE_ARTICLE_LIMIT = 3;
 const PAID_ARTICLE_CREDIT_COST = 1;
+const ARTICLE_ROUTE_PREFIX = '/articles';
 
 interface StandaloneProject {
 	id: string;
@@ -97,6 +124,8 @@ interface StandaloneProject {
 	updatedAt: string;
 	lovstudioSyncedAt?: string;
 	sourceDocument?: StandalonePdfSourceDocument;
+	sourceMarkdownPath?: string;
+	localAssets?: MarkdownLocalAsset[];
 }
 
 interface StandalonePdfSourceDocument {
@@ -110,6 +139,7 @@ interface StandalonePdfSourceDocument {
 type LovstudioProjectRow = Tables<'lovpen_projects'>;
 type LovstudioProjectInsert = TablesInsert<'lovpen_projects'>;
 type StandaloneWorkspaceView = 'editor' | 'template-market' | 'theme-market';
+type ProjectRouteNavigation = 'push' | 'replace' | 'none';
 
 interface StandaloneDocumentTemplate {
 	id: string;
@@ -125,6 +155,13 @@ interface DocumentTemplatePreviewState {
 	top: number;
 	width: number;
 	height: number;
+}
+
+interface AssetTaskProgress {
+	stage: 'importing' | 'uploading';
+	current: number;
+	total: number;
+	label: string;
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -203,52 +240,6 @@ const toDebugRect = (rect: DOMRect | undefined) => rect
 	}
 	: null;
 
-const readJson = <T,>(key: string, defaultValue: T): T => {
-	try {
-		const value = localStorage.getItem(key);
-		return value ? {...defaultValue, ...JSON.parse(value)} : defaultValue;
-	} catch {
-		return defaultValue;
-	}
-};
-
-const loadInitialSettings = (): ViteReactSettings => {
-	const stored = readJson<Partial<ViteReactSettings>>(SETTINGS_STORAGE_KEY, {});
-	return {
-		...defaultSettings,
-		...stored,
-		personalInfo: {
-			...defaultPersonalInfo,
-			...(stored.personalInfo || {})
-		}
-	};
-};
-
-const loadInitialPersonalInfo = (): PersonalInfo => {
-	const stored = readJson<PersonalInfo>(PERSONAL_INFO_STORAGE_KEY, defaultPersonalInfo);
-	const settings = loadInitialSettings();
-	return {
-		...defaultPersonalInfo,
-		...settings.personalInfo,
-		...stored
-	};
-};
-
-const loadInitialArticleInfo = (): ArticleInfoData =>
-	readJson<ArticleInfoData>(ARTICLE_INFO_STORAGE_KEY, defaultArticleInfo);
-
-const writeSettings = (settings: ViteReactSettings) => {
-	localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
-};
-
-const writePersonalInfo = (info: PersonalInfo) => {
-	localStorage.setItem(PERSONAL_INFO_STORAGE_KEY, JSON.stringify(info));
-};
-
-const writeArticleInfo = (info: ArticleInfoData) => {
-	localStorage.setItem(ARTICLE_INFO_STORAGE_KEY, JSON.stringify(info));
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -271,7 +262,8 @@ const normalizePersistentFile = (value: unknown): PersistentFile | null => {
 		type: value.type,
 		size: value.size,
 		createdAt: value.createdAt,
-		lastUsed: value.lastUsed
+		lastUsed: value.lastUsed,
+		storage: value.storage === 'desktop' ? 'desktop' : undefined
 	};
 };
 
@@ -306,6 +298,24 @@ const normalizePdfSourceDocument = (value: unknown): StandalonePdfSourceDocument
 		pageCount: typeof value.pageCount === 'number' ? value.pageCount : visualPages.length,
 		importedAt: typeof value.importedAt === 'string' ? value.importedAt : originalFile.createdAt
 	};
+};
+
+const normalizeLocalAssets = (value: unknown): MarkdownLocalAsset[] => {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap<MarkdownLocalAsset>((asset) => {
+		if (!isRecord(asset) || typeof asset.source !== 'string') return [];
+		if (asset.kind !== 'markdown-image' && asset.kind !== 'wiki-embed' && asset.kind !== 'html-media') return [];
+		const file = normalizePersistentFile(asset.file);
+		if (!file) return [];
+		return [{
+			source: asset.source,
+			kind: asset.kind,
+			file,
+			width: typeof asset.width === 'number' ? asset.width : undefined,
+			height: typeof asset.height === 'number' ? asset.height : undefined,
+			cloudUrl: typeof asset.cloudUrl === 'string' ? asset.cloudUrl : undefined
+		}];
+	});
 };
 
 const getPdfSourceFiles = (sourceDocument?: StandalonePdfSourceDocument): PersistentFile[] =>
@@ -348,6 +358,27 @@ const getProjectTitle = (markdown: string): string => {
 const normalizeDocumentTitle = (title: string): string =>
 	title.trim() || UNTITLED_DOCUMENT_TITLE;
 
+const getProjectRoute = (projectId: string): string =>
+	`${ARTICLE_ROUTE_PREFIX}/${encodeURIComponent(projectId)}`;
+
+const getProjectIdFromPathname = (pathname: string): string | null => {
+	const match = pathname.match(/^\/articles\/([^/]+)\/?$/);
+	if (!match) return null;
+
+	try {
+		return decodeURIComponent(match[1]);
+	} catch {
+		return null;
+	}
+};
+
+const updateProjectRoute = (projectId: string, navigation: Exclude<ProjectRouteNavigation, 'none'>) => {
+	const route = getProjectRoute(projectId);
+	if (window.location.pathname === route) return;
+
+	window.history[`${navigation}State`]({projectId}, '', route);
+};
+
 const sanitizeProjectSettings = (settings?: Partial<ViteReactSettings>): Partial<ViteReactSettings> => {
 	if (!settings) return {};
 
@@ -385,6 +416,10 @@ const sanitizeProjectSettings = (settings?: Partial<ViteReactSettings>): Partial
 	if (typeof settings.tocMinLevel === 'number') safeSettings.tocMinLevel = settings.tocMinLevel;
 	if (typeof settings.tocMaxLevel === 'number') safeSettings.tocMaxLevel = settings.tocMaxLevel;
 	if (typeof settings.tocTitle === 'string') safeSettings.tocTitle = settings.tocTitle;
+	if (
+		settings.tocInsertionPosition === 'document-start' ||
+		settings.tocInsertionPosition === 'before-first-heading'
+	) safeSettings.tocInsertionPosition = settings.tocInsertionPosition;
 	return safeSettings;
 };
 
@@ -413,7 +448,8 @@ const pickProjectSettings = (settings: ViteReactSettings): Partial<ViteReactSett
 		tocMarkerStyle: settings.tocMarkerStyle,
 		tocMinLevel: settings.tocMinLevel,
 		tocMaxLevel: settings.tocMaxLevel,
-		tocTitle: settings.tocTitle
+		tocTitle: settings.tocTitle,
+		tocInsertionPosition: settings.tocInsertionPosition
 	});
 
 const mergeSettingsWithProject = (
@@ -489,7 +525,9 @@ const createStandaloneProject = ({
 	settings = {},
 	personalInfo = defaultPersonalInfo,
 	articleInfo = defaultArticleInfo,
-	sourceDocument
+	sourceDocument,
+	sourceMarkdownPath,
+	localAssets
 }: {
 	title?: string;
 	markdown?: string;
@@ -497,6 +535,8 @@ const createStandaloneProject = ({
 	personalInfo?: PersonalInfo;
 	articleInfo?: ArticleInfoData;
 	sourceDocument?: StandalonePdfSourceDocument;
+	sourceMarkdownPath?: string;
+	localAssets?: MarkdownLocalAsset[];
 }): StandaloneProject => {
 	const now = new Date().toISOString();
 	return {
@@ -513,6 +553,8 @@ const createStandaloneProject = ({
 			...articleInfo
 		},
 		sourceDocument,
+		sourceMarkdownPath,
+		localAssets,
 		createdAt: now,
 		updatedAt: now
 	};
@@ -543,23 +585,58 @@ const normalizeProject = (value: unknown): StandaloneProject | null => {
 		createdAt: typeof value.createdAt === 'string' ? value.createdAt : now,
 		updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : now,
 		lovstudioSyncedAt: typeof value.lovstudioSyncedAt === 'string' ? value.lovstudioSyncedAt : undefined,
-		sourceDocument: normalizePdfSourceDocument(value.sourceDocument)
+		sourceDocument: normalizePdfSourceDocument(value.sourceDocument),
+		sourceMarkdownPath: typeof value.sourceMarkdownPath === 'string' ? value.sourceMarkdownPath : undefined,
+		localAssets: normalizeLocalAssets(value.localAssets)
 	};
 };
 
-const loadInitialProjectState = (): {projects: StandaloneProject[]; activeProjectId: string} => {
+const getAccountStorageKey = (key: string, userId: string) => `${key}:user:${userId}`;
+
+const loadAccountSettings = (userId: string): ViteReactSettings => {
 	try {
-		const storedProjects = localStorage.getItem(PROJECTS_STORAGE_KEY);
+		const stored = localStorage.getItem(getAccountStorageKey('lovpen-settings', userId));
+		if (!stored) return defaultSettings;
+		const parsed = JSON.parse(stored) as Partial<ViteReactSettings>;
+		return {
+			...defaultSettings,
+			...parsed,
+			personalInfo: {
+				...defaultPersonalInfo,
+				...(parsed.personalInfo || {})
+			}
+		};
+	} catch {
+		return defaultSettings;
+	}
+};
+
+const createGuestProjectState = (): {projects: StandaloneProject[]; activeProjectId: string} => {
+	const project = createStandaloneProject({
+		markdown: STANDALONE_SAMPLE_MARKDOWN,
+		settings: pickProjectSettings(defaultSettings),
+		personalInfo: defaultPersonalInfo,
+		articleInfo: defaultArticleInfo
+	});
+	return {projects: [project], activeProjectId: project.id};
+};
+
+const loadAccountProjectState = (userId: string): {projects: StandaloneProject[]; activeProjectId: string} | null => {
+	try {
+		const storedProjects = localStorage.getItem(getAccountStorageKey(PROJECTS_STORAGE_KEY, userId));
 		if (storedProjects) {
 			const parsed = JSON.parse(storedProjects);
 			if (Array.isArray(parsed)) {
 				const projects = parsed
 					.map(normalizeProject)
 					.filter((project): project is StandaloneProject => Boolean(project));
-				const storedActiveProjectId = localStorage.getItem(ACTIVE_PROJECT_STORAGE_KEY);
-				const activeProjectId = projects.some((project) => project.id === storedActiveProjectId)
-					? storedActiveProjectId!
-					: projects[0]?.id;
+				const routeProjectId = getProjectIdFromPathname(window.location.pathname);
+				const storedActiveProjectId = localStorage.getItem(getAccountStorageKey(ACTIVE_PROJECT_STORAGE_KEY, userId));
+				const activeProjectId = projects.some((project) => project.id === routeProjectId)
+					? routeProjectId!
+					: projects.some((project) => project.id === storedActiveProjectId)
+						? storedActiveProjectId!
+						: projects[0]?.id;
 
 				if (projects.length && activeProjectId) {
 					return {projects, activeProjectId};
@@ -567,14 +644,16 @@ const loadInitialProjectState = (): {projects: StandaloneProject[]; activeProjec
 			}
 		}
 	} catch {}
+	return null;
+};
 
-	const project = createStandaloneProject({
-		markdown: localStorage.getItem(MARKDOWN_STORAGE_KEY) || STANDALONE_SAMPLE_MARKDOWN,
-		settings: pickProjectSettings(loadInitialSettings()),
-		personalInfo: loadInitialPersonalInfo(),
-		articleInfo: loadInitialArticleInfo()
-	});
-	return {projects: [project], activeProjectId: project.id};
+const persistAccountProjectState = (
+	userId: string,
+	projects: StandaloneProject[],
+	activeProjectId: string
+) => {
+	localStorage.setItem(getAccountStorageKey(PROJECTS_STORAGE_KEY, userId), JSON.stringify(projects));
+	localStorage.setItem(getAccountStorageKey(ACTIVE_PROJECT_STORAGE_KEY, userId), activeProjectId);
 };
 
 const formatProjectTime = (isoTime: string): string => {
@@ -649,7 +728,9 @@ const mergeProjectsByUpdatedAt = (
 		if (!localProject || getTimestamp(remoteProject.updatedAt) >= getTimestamp(localProject.updatedAt)) {
 			projectMap.set(remoteProject.id, {
 				...remoteProject,
-				sourceDocument: localProject?.sourceDocument
+				sourceDocument: localProject?.sourceDocument,
+				sourceMarkdownPath: localProject?.sourceMarkdownPath,
+				localAssets: localProject?.localAssets
 			});
 			continue;
 		}
@@ -664,7 +745,15 @@ const mergeProjectsByUpdatedAt = (
 };
 
 export const StandaloneApp: React.FC = () => {
-	const initialProjectState = useMemo(() => loadInitialProjectState(), []);
+	const desktopRuntime = isDesktopRuntime();
+	const setToolbarSettings = useSetAtom(settingsAtom);
+	const setToolbarPersonalInfo = useSetAtom(personalInfoAtom);
+	const setToolbarArticleInfo = useSetAtom(articleInfoAtom);
+	const initialRouteProjectId = useMemo(
+		() => getProjectIdFromPathname(window.location.pathname),
+		[]
+	);
+	const initialProjectState = useMemo(() => createGuestProjectState(), []);
 	const initialActiveProject = useMemo(
 		() => initialProjectState.projects.find((project) => project.id === initialProjectState.activeProjectId)
 			|| initialProjectState.projects[0],
@@ -674,7 +763,7 @@ export const StandaloneApp: React.FC = () => {
 	const [activeProjectId, setActiveProjectId] = useState(initialProjectState.activeProjectId);
 	const [markdown, setMarkdown] = useState(() => initialActiveProject.markdown);
 	const [settings, setSettings] = useState<ViteReactSettings>(() =>
-		mergeSettingsWithProject(loadInitialSettings(), initialActiveProject)
+		mergeSettingsWithProject(defaultSettings, initialActiveProject)
 	);
 	const [personalInfo, setPersonalInfo] = useState<PersonalInfo>(() => ({
 		...defaultPersonalInfo,
@@ -716,10 +805,15 @@ export const StandaloneApp: React.FC = () => {
 	const [isDraggingDocument, setIsDraggingDocument] = useState(false);
 	const [pdfImportProgress, setPdfImportProgress] = useState<PdfImportProgress | null>(null);
 	const [sourceFileUrls, setSourceFileUrls] = useState<Record<string, string>>({});
+	const [localAssetUrls, setLocalAssetUrls] = useState<Record<string, string>>({});
+	const [assetTaskProgress, setAssetTaskProgress] = useState<AssetTaskProgress | null>(null);
+	const [assetMenuOpen, setAssetMenuOpen] = useState(false);
 	const [isSourcePdfOpen, setIsSourcePdfOpen] = useState(false);
 	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [cloudConfigPromptOpen, setCloudConfigPromptOpen] = useState(false);
+	const [guestLoginPromptOpen, setGuestLoginPromptOpen] = useState(false);
+	const [guestHasChanges, setGuestHasChanges] = useState(false);
 	const [documentTitleDraft, setDocumentTitleDraft] = useState(() =>
 		initialActiveProject.title || getProjectTitle(initialActiveProject.markdown)
 	);
@@ -727,34 +821,63 @@ export const StandaloneApp: React.FC = () => {
 	const markdownRef = useRef(markdown);
 	const settingsRef = useRef(settings);
 	const projectsRef = useRef(projects);
+	const activeProjectIdRef = useRef(activeProjectId);
+	const pendingRouteProjectIdRef = useRef(
+		initialRouteProjectId && initialRouteProjectId !== activeProjectId
+			? initialRouteProjectId
+			: null
+	);
 	const layoutRef = useRef<HTMLDivElement>(null);
 	const themePreviewPanelRef = useRef<HTMLDivElement>(null);
 	const themePreviewFrameRef = useRef<HTMLIFrameElement>(null);
 	const openDocumentInputRef = useRef<HTMLInputElement>(null);
+	const assetFileInputRef = useRef<HTMLInputElement>(null);
+	const assetFolderInputRef = useRef<HTMLInputElement>(null);
 	const isResizingRef = useRef(false);
 	const isProjectListResizingRef = useRef(false);
 	const blankProjectCreateLockRef = useRef(false);
 	const projectCreateLockRef = useRef(false);
 	const pdfImportLockRef = useRef(false);
+	const assetTaskLockRef = useRef(false);
 	const documentDragDepthRef = useRef(0);
 	const loadedLovstudioUserRef = useRef<string | null>(null);
-	const syncInFlightRef = useRef(false);
+	const syncInFlightRef = useRef<string | null>(null);
 	const syncTimerRef = useRef<number | null>(null);
+	const guestTrackingReadyRef = useRef(false);
 	const activeProject = useMemo(
 		() => projects.find((project) => project.id === activeProjectId) || projects[0],
 		[activeProjectId, projects]
 	);
 	const activeSourceDocument = activeProject?.sourceDocument;
+	const activeLocalAssets = useMemo(
+		() => activeProject?.localAssets || [],
+		[activeProject?.localAssets]
+	);
+	const deferredMarkdown = useDeferredValue(markdown);
+	const localAssetReferences = useMemo(
+		() => extractMarkdownAssetReferences(deferredMarkdown),
+		[deferredMarkdown]
+	);
+	const activeLocalAssetSources = useMemo(
+		() => new Set(activeLocalAssets.map((asset) => asset.source)),
+		[activeLocalAssets]
+	);
+	const missingLocalAssetReferences = useMemo(
+		() => localAssetReferences.filter((reference) => !activeLocalAssetSources.has(reference.source)),
+		[activeLocalAssetSources, localAssetReferences]
+	);
 	const originalPdfUrl = activeSourceDocument
 		? sourceFileUrls[activeSourceDocument.originalFile.id]
 		: undefined;
-	const {user, profile, isGuest, isLoading: authLoading, signOut} = useAuth();
+	const {user, profile, isLoading: authLoading, signOut} = useAuth();
+	const authUserIdRef = useRef<string | null>(user?.id || null);
+	authUserIdRef.current = user?.id || null;
 	const freeArticleCountBasis = user ? cloudProjectCount ?? projects.length : projects.length;
 	const remainingFreeArticles = Math.max(0, FREE_ARTICLE_LIMIT - freeArticleCountBasis);
 	const accountDisplayName = profile?.display_name || user?.user_metadata?.display_name || user?.email || articleInfo.author || personalInfo.name || '未登录';
 	const accountMeta = user
 		? `${creditBalance === null ? 'Credits 加载中' : `${creditBalance} credits`} · 免费剩余 ${remainingFreeArticles}`
-		: `${isGuest ? '访客模式' : '未登录'} · 免费剩余 ${remainingFreeArticles}`;
+		: '访客内容不会保存';
 	const currentDocumentTitle = activeProject?.title || UNTITLED_DOCUMENT_TITLE;
 	const isBlankProjectActive = currentDocumentTitle === UNTITLED_DOCUMENT_TITLE && markdown === BLANK_DOCUMENT_MARKDOWN;
 	const isNewProjectDisabled = isCreatingBlankProject || isCreatingProjectWithQuota || isBlankProjectActive;
@@ -771,9 +894,9 @@ export const StandaloneApp: React.FC = () => {
 		const computedStyle = workspace ? window.getComputedStyle(workspace) : null;
 		const bodyStyle = window.getComputedStyle(document.body);
 		const rootStyle = root ? window.getComputedStyle(root) : null;
-		const expectedGap = rootRect
+		const expectedGap = rootRect && !desktopRuntime
 			? Math.max(0, Math.round((rootRect.width - WORKSPACE_MAX_WIDTH_CSS_PX) / 2))
-			: null;
+			: 0;
 		const actualGapLeft = rootRect && workspaceRect ? Math.round(workspaceRect.left - rootRect.left) : null;
 		const actualGapRight = rootRect && workspaceRect ? Math.round(rootRect.right - workspaceRect.right) : null;
 		const centerDelta = rootRect && workspaceRect
@@ -822,7 +945,7 @@ export const StandaloneApp: React.FC = () => {
 			}
 				: null,
 			expected: {
-				maxWidthCssPx: WORKSPACE_MAX_WIDTH_CSS_PX,
+				maxWidthCssPx: desktopRuntime ? null : WORKSPACE_MAX_WIDTH_CSS_PX,
 				horizontalGapFromRoot: expectedGap,
 				actualGapLeft,
 				actualGapRight,
@@ -840,11 +963,10 @@ export const StandaloneApp: React.FC = () => {
 
 		console.log('[DEBUG][StandaloneApp] workspace layout:', debugPayload);
 		console.log('[DEBUG][StandaloneApp] workspace layout json:', JSON.stringify(debugPayload));
-	}, [editorHeight, editorWidth, isMarketView, isWideLayout, projectListHeight, projectListWidth]);
+	}, [desktopRuntime, editorHeight, editorWidth, isMarketView, isWideLayout, projectListHeight, projectListWidth]);
 
 	useEffect(() => {
 		markdownRef.current = markdown;
-		localStorage.setItem(MARKDOWN_STORAGE_KEY, markdown);
 	}, [markdown]);
 
 	useEffect(() => {
@@ -852,9 +974,18 @@ export const StandaloneApp: React.FC = () => {
 	}, [settings]);
 
 	useEffect(() => {
+		setToolbarSettings(settings);
+		setToolbarPersonalInfo(personalInfo);
+		setToolbarArticleInfo(articleInfo);
+	}, [articleInfo, personalInfo, setToolbarArticleInfo, setToolbarPersonalInfo, setToolbarSettings, settings]);
+
+	useEffect(() => {
 		projectsRef.current = projects;
-		localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
-	}, [projects]);
+		if (user && loadedLovstudioUserRef.current === user.id) {
+			persistAccountProjectState(user.id, projects, activeProjectIdRef.current);
+		}
+		if (!user && guestTrackingReadyRef.current) setGuestHasChanges(true);
+	}, [projects, user]);
 
 	useEffect(() => {
 		setDocumentTitleDraft(currentDocumentTitle);
@@ -867,8 +998,15 @@ export const StandaloneApp: React.FC = () => {
 	}, [isCreatingBlankProject, projects.length]);
 
 	useEffect(() => {
-		localStorage.setItem(ACTIVE_PROJECT_STORAGE_KEY, activeProjectId);
-	}, [activeProjectId]);
+		activeProjectIdRef.current = activeProjectId;
+		if (user && loadedLovstudioUserRef.current === user.id) {
+			localStorage.setItem(
+				getAccountStorageKey(ACTIVE_PROJECT_STORAGE_KEY, user.id),
+				activeProjectId
+			);
+		}
+		if (!pendingRouteProjectIdRef.current) updateProjectRoute(activeProjectId, 'replace');
+	}, [activeProjectId, user]);
 
 	useEffect(() => {
 		let disposed = false;
@@ -894,6 +1032,27 @@ export const StandaloneApp: React.FC = () => {
 	}, [activeProjectId, activeSourceDocument]);
 
 	useEffect(() => {
+		let disposed = false;
+		setLocalAssetUrls({});
+		if (activeLocalAssets.length === 0) return () => {
+			disposed = true;
+		};
+
+		void Promise.all(activeLocalAssets.map(async (asset) => [
+			asset.file.id,
+			await persistentStorageService.getFileUrl(asset.file)
+		] as const)).then((entries) => {
+			if (!disposed) setLocalAssetUrls(Object.fromEntries(entries));
+		}).catch((error) => {
+			console.error('读取 Markdown 素材失败:', error);
+		});
+
+		return () => {
+			disposed = true;
+		};
+	}, [activeLocalAssets]);
+
+	useEffect(() => {
 		const now = new Date().toISOString();
 		setProjects((current) => current.map((project) =>
 			project.id === activeProjectId
@@ -908,6 +1067,26 @@ export const StandaloneApp: React.FC = () => {
 				: project
 		));
 	}, [activeProjectId, articleInfo, markdown, personalInfo, settings]);
+
+	useEffect(() => {
+		if (authLoading) return;
+		guestTrackingReadyRef.current = false;
+		setGuestHasChanges(false);
+		const frame = window.requestAnimationFrame(() => {
+			guestTrackingReadyRef.current = !user;
+		});
+		return () => window.cancelAnimationFrame(frame);
+	}, [authLoading, user]);
+
+	useEffect(() => {
+		if (user || !guestHasChanges) return;
+		const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener('beforeunload', warnBeforeLeaving);
+		return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+	}, [guestHasChanges, user]);
 
 	useEffect(() => {
 		const mediaQuery = window.matchMedia('(min-width: 1024px)');
@@ -1129,7 +1308,10 @@ export const StandaloneApp: React.FC = () => {
 		window.addEventListener('pointercancel', stopResize);
 	}, [isWideLayout, projectListHeight, projectListWidth]);
 
-	const openProject = useCallback((project: StandaloneProject) => {
+	const openProject = useCallback((
+		project: StandaloneProject,
+		navigation: ProjectRouteNavigation = 'push'
+	) => {
 		const nextPersonalInfo = {
 			...defaultPersonalInfo,
 			...project.personalInfo
@@ -1145,6 +1327,9 @@ export const StandaloneApp: React.FC = () => {
 		};
 		const nextSettings = mergeSettingsWithProject(settingsRef.current, projectWithNormalizedData);
 
+		activeProjectIdRef.current = project.id;
+		pendingRouteProjectIdRef.current = null;
+		if (navigation !== 'none') updateProjectRoute(project.id, navigation);
 		setActiveProjectId(project.id);
 		markdownRef.current = project.markdown;
 		settingsRef.current = nextSettings;
@@ -1152,16 +1337,43 @@ export const StandaloneApp: React.FC = () => {
 		setPersonalInfo(nextPersonalInfo);
 		setArticleInfo(nextArticleInfo);
 		setSettings(nextSettings);
-		writePersonalInfo(nextPersonalInfo);
-		writeArticleInfo(nextArticleInfo);
-		writeSettings(nextSettings);
 		setWorkspaceView('editor');
 	}, []);
+
+	useEffect(() => {
+		const handlePopState = () => {
+			const projectId = getProjectIdFromPathname(window.location.pathname);
+			const project = projectsRef.current.find((candidate) => candidate.id === projectId);
+			if (project) {
+				openProject(project, 'none');
+				return;
+			}
+
+			updateProjectRoute(activeProjectIdRef.current, 'replace');
+		};
+
+		window.addEventListener('popstate', handlePopState);
+		return () => window.removeEventListener('popstate', handlePopState);
+	}, [openProject]);
 
 	const openAuthPage = useCallback(() => {
 		const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 		window.location.assign(`/auth?redirect=${encodeURIComponent(redirect)}`);
 	}, []);
+
+	const requestLogin = useCallback(() => {
+		if (guestHasChanges) {
+			setGuestLoginPromptOpen(true);
+			return;
+		}
+		openAuthPage();
+	}, [guestHasChanges, openAuthPage]);
+
+	const confirmGuestLogin = useCallback(() => {
+		setGuestLoginPromptOpen(false);
+		setGuestHasChanges(false);
+		window.requestAnimationFrame(openAuthPage);
+	}, [openAuthPage]);
 
 	const refreshCreditState = useCallback(async () => {
 		if (!user) {
@@ -1184,6 +1396,7 @@ export const StandaloneApp: React.FC = () => {
 
 		if (creditsResult.error) throw creditsResult.error;
 		if (projectsResult.error) throw projectsResult.error;
+		if (authUserIdRef.current !== user.id) return;
 
 		setCreditBalance(creditsResult.data?.balance ?? 0);
 		setCloudProjectCount(projectsResult.count ?? 0);
@@ -1209,7 +1422,9 @@ export const StandaloneApp: React.FC = () => {
 		if (!savedProject) throw new Error('Lovstudio 新建文档失败');
 		return {
 			...savedProject,
-			sourceDocument: project.sourceDocument
+			sourceDocument: project.sourceDocument,
+			sourceMarkdownPath: project.sourceMarkdownPath,
+			localAssets: project.localAssets
 		};
 	}, [user]);
 
@@ -1218,8 +1433,12 @@ export const StandaloneApp: React.FC = () => {
 		markdown?: string;
 		settings?: Partial<ViteReactSettings>;
 		sourceDocument?: StandalonePdfSourceDocument;
+		sourceMarkdownPath?: string;
+		localAssets?: MarkdownLocalAsset[];
 	}): Promise<StandaloneProject | null> => {
 		if (projectCreateLockRef.current) return null;
+		const projectUserId = user?.id || null;
+		if (authUserIdRef.current !== projectUserId) return null;
 
 		projectCreateLockRef.current = true;
 		setIsCreatingProjectWithQuota(true);
@@ -1234,17 +1453,20 @@ export const StandaloneApp: React.FC = () => {
 				},
 				personalInfo,
 				articleInfo: defaultArticleInfo,
-				sourceDocument: projectInput?.sourceDocument
+				sourceDocument: projectInput?.sourceDocument,
+				sourceMarkdownPath: projectInput?.sourceMarkdownPath,
+				localAssets: projectInput?.localAssets
 			});
 
 			if (!user && projectsRef.current.length >= FREE_ARTICLE_LIMIT) {
 				new webAdapter.Notice(`免费 ${FREE_ARTICLE_LIMIT} 篇文章额度已用完，请登录后使用 credits 新建文章`);
-				openAuthPage();
+				requestLogin();
 				return null;
 			}
 
 			if (user) {
 				const savedProject = await createLovstudioProject(project);
+				if (authUserIdRef.current !== projectUserId) return null;
 				setProjects((current) => [savedProject, ...current]);
 				openProject(savedProject);
 				setLovstudioSyncError(null);
@@ -1264,7 +1486,7 @@ export const StandaloneApp: React.FC = () => {
 			projectCreateLockRef.current = false;
 			setIsCreatingProjectWithQuota(false);
 		}
-	}, [createLovstudioProject, openAuthPage, openProject, personalInfo, refreshCreditState, user]);
+	}, [createLovstudioProject, openProject, personalInfo, refreshCreditState, requestLogin, user]);
 
 	const createBlankProject = useCallback(async () => {
 		if (blankProjectCreateLockRef.current) return;
@@ -1283,7 +1505,191 @@ export const StandaloneApp: React.FC = () => {
 		}
 	}, [createProject, currentDocumentTitle]);
 
-	const openDocumentFile = useCallback(async (file: File) => {
+	const persistResolvedMarkdownAssets = useCallback(async (
+		markdownContent: string,
+		markdownPath: string,
+		files: MarkdownImportFile[],
+		existingAssets: MarkdownLocalAsset[] = []
+	): Promise<MarkdownLocalAsset[]> => {
+		const references = extractMarkdownAssetReferences(markdownContent);
+		const existingSources = new Set(existingAssets.map((asset) => asset.source));
+		const unresolvedReferences = references.filter((reference) => !existingSources.has(reference.source));
+		const resolvedFiles = resolveMarkdownAssetFiles(unresolvedReferences, files, markdownPath);
+		const referencesToStore = unresolvedReferences.filter((reference) => resolvedFiles.has(reference.source));
+		if (referencesToStore.length === 0) return existingAssets;
+		if (assetTaskLockRef.current) return existingAssets;
+		assetTaskLockRef.current = true;
+
+		const storedByInput = new Map<File, PersistentFile>();
+		const importedAssets: MarkdownLocalAsset[] = [];
+		try {
+			for (let index = 0; index < referencesToStore.length; index++) {
+				const reference = referencesToStore[index];
+				const input = resolvedFiles.get(reference.source)!;
+				setAssetTaskProgress({
+					stage: 'importing',
+					current: index,
+					total: referencesToStore.length,
+					label: input.file.name
+				});
+				let storedFile = storedByInput.get(input.file);
+				if (!storedFile) {
+					storedFile = await persistentStorageService.saveFile(input.file);
+					storedByInput.set(input.file, storedFile);
+				}
+				const dimensions = await getImageDimensions(input.file);
+				importedAssets.push({
+					source: reference.source,
+					kind: reference.kind,
+					file: storedFile,
+					...dimensions
+				});
+				setAssetTaskProgress({
+					stage: 'importing',
+					current: index + 1,
+					total: referencesToStore.length,
+					label: input.file.name
+				});
+				if ((index + 1) % 4 === 0) {
+					await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+				}
+			}
+			return [...existingAssets, ...importedAssets];
+		} finally {
+			assetTaskLockRef.current = false;
+			setAssetTaskProgress(null);
+		}
+	}, []);
+
+	const uploadProjectAssets = useCallback(async (
+		projectId: string,
+		assets: MarkdownLocalAsset[],
+		sourceMarkdown: string
+	) => {
+		const assetUserId = authUserIdRef.current;
+		const cloudStorage = settingsRef.current.cloudStorage;
+		if (!cloudStorage || !isCloudConfigComplete(cloudStorage)) {
+			setCloudConfigPromptOpen(true);
+			return;
+		}
+
+		const referencedSources = new Set(
+			extractMarkdownAssetReferences(sourceMarkdown).map((reference) => reference.source)
+		);
+		const assetsToUpload = assets.filter((asset) => referencedSources.has(asset.source) && !asset.cloudUrl);
+		if (assetsToUpload.length === 0) {
+			new webAdapter.Notice('当前文档没有待上传的本地素材');
+			return;
+		}
+		if (assetTaskLockRef.current) return;
+		assetTaskLockRef.current = true;
+
+		const uploadedImages: Awaited<ReturnType<typeof uploadToQiniu>>[] = [];
+		const uploadedAssets: MarkdownLocalAsset[] = [];
+		let uploadError: unknown = null;
+		try {
+			for (let index = 0; index < assetsToUpload.length; index++) {
+				const asset = assetsToUpload[index];
+				setAssetTaskProgress({
+					stage: 'uploading',
+					current: index,
+					total: assetsToUpload.length,
+					label: asset.file.name
+				});
+				try {
+					const fileUrl = await persistentStorageService.getFileUrl(asset.file);
+					const blob = await (await fetch(fileUrl)).blob();
+					const file = new File([blob], asset.file.name, {type: asset.file.type || blob.type});
+					const uploaded = await uploadToQiniu(file, cloudStorage);
+					uploadedImages.push(uploaded);
+					uploadedAssets.push({...asset, cloudUrl: uploaded.url});
+				} catch (error) {
+					uploadError = error;
+					break;
+				}
+				setAssetTaskProgress({
+					stage: 'uploading',
+					current: index + 1,
+					total: assetsToUpload.length,
+					label: asset.file.name
+				});
+			}
+
+			if (uploadedAssets.length > 0) {
+				if (authUserIdRef.current !== assetUserId) return;
+				const uploadedBySource = new Map(uploadedAssets.map((asset) => [asset.source, asset]));
+				const nextAssets = assets.map((asset) => uploadedBySource.get(asset.source) || asset);
+				const nextMarkdown = replaceMarkdownAssetsWithCloudUrls(sourceMarkdown, uploadedAssets);
+				setProjects((current) => current.map((project) => project.id === projectId
+					? {...project, markdown: nextMarkdown, localAssets: nextAssets, updatedAt: new Date().toISOString()}
+					: project
+				));
+				if (activeProjectIdRef.current === projectId) {
+					markdownRef.current = nextMarkdown;
+					setMarkdown(nextMarkdown);
+				}
+				saveUploadedImages([...uploadedImages, ...getUploadedImages()]);
+			}
+			if (uploadError) {
+				const message = uploadError instanceof Error ? uploadError.message : '素材上传失败';
+				new webAdapter.Notice(uploadedAssets.length > 0
+					? `已上传 ${uploadedAssets.length} 个素材，其余未上传：${message}`
+					: message
+				);
+			} else {
+				new webAdapter.Notice(`已上传 ${uploadedAssets.length} 个素材，文档已可云端使用`);
+			}
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '素材上传失败');
+		} finally {
+			assetTaskLockRef.current = false;
+			setAssetTaskProgress(null);
+		}
+	}, []);
+
+	const attachAssetsToActiveProject = useCallback(async (files: File[]) => {
+		if (files.length === 0) return;
+		const assetUserId = authUserIdRef.current;
+		try {
+			const projectId = activeProjectIdRef.current;
+			const project = projectsRef.current.find((candidate) => candidate.id === projectId);
+			if (!project) return;
+			const importFiles = files.map<MarkdownImportFile>((file) => ({
+				file,
+				relativePath: file.webkitRelativePath || file.name
+			}));
+			const nextAssets = await persistResolvedMarkdownAssets(
+				markdownRef.current,
+				'',
+				importFiles,
+				project.localAssets || []
+			);
+			if (authUserIdRef.current !== assetUserId) return;
+			setProjects((current) => current.map((candidate) => candidate.id === projectId
+				? {...candidate, localAssets: nextAssets, updatedAt: new Date().toISOString()}
+				: candidate
+			));
+
+			const remaining = extractMarkdownAssetReferences(markdownRef.current)
+				.filter((reference) => !nextAssets.some((asset) => asset.source === reference.source));
+			new webAdapter.Notice(remaining.length > 0
+				? `已导入 ${nextAssets.length - (project.localAssets?.length || 0)} 个素材，仍缺少 ${remaining.length} 个`
+				: '本地素材已全部导入');
+			if (settingsRef.current.cloudStorage?.autoUploadLocalAssets) {
+				await uploadProjectAssets(projectId, nextAssets, markdownRef.current);
+			}
+		} catch (error) {
+			setAssetTaskProgress(null);
+			new webAdapter.Notice(error instanceof Error ? error.message : '导入素材失败');
+		}
+	}, [persistResolvedMarkdownAssets, uploadProjectAssets]);
+
+	const openDocumentFiles = useCallback(async (files: File[]) => {
+		const file = files.find((candidate) => /\.(md|markdown|pdf)$/i.test(candidate.name));
+		if (!file) {
+			new webAdapter.Notice('请选择 Markdown 或 PDF 文档');
+			return;
+		}
 		const isMarkdownFile = /\.(md|markdown)$/i.test(file.name);
 		const isPdfFile = /\.pdf$/i.test(file.name);
 		if (!isMarkdownFile && !isPdfFile) {
@@ -1361,17 +1767,180 @@ export const StandaloneApp: React.FC = () => {
 		try {
 			const fileMarkdown = await file.text();
 			const fileTitle = file.name.replace(/\.(md|markdown)$/i, '');
+			const importFiles = files
+				.filter((candidate) => candidate !== file)
+				.map<MarkdownImportFile>((candidate) => ({
+					file: candidate,
+					relativePath: candidate.webkitRelativePath || candidate.name
+				}));
+			const markdownPath = file.webkitRelativePath || file.name;
+			const localAssets = await persistResolvedMarkdownAssets(fileMarkdown, markdownPath, importFiles);
 			const project = await createProject({
 				title: fileTitle,
-				markdown: fileMarkdown
+				markdown: fileMarkdown,
+				localAssets
 			});
 			if (project) {
-				new webAdapter.Notice(`已打开文档: ${file.name}`);
+				const totalDependencies = extractMarkdownAssetReferences(fileMarkdown).length;
+				const missingCount = Math.max(0, totalDependencies - localAssets.length);
+				new webAdapter.Notice(missingCount > 0
+					? `已打开 ${file.name}，${localAssets.length} 个素材已入库，仍缺少 ${missingCount} 个`
+					: totalDependencies > 0
+						? `已打开 ${file.name}，${localAssets.length} 个素材已入库`
+						: `已打开文档: ${file.name}`
+				);
+				if (missingCount > 0) setAssetMenuOpen(true);
+				if (localAssets.length > 0 && settingsRef.current.cloudStorage?.autoUploadLocalAssets) {
+					await uploadProjectAssets(project.id, localAssets, fileMarkdown);
+				}
 			}
 		} catch (error) {
 			new webAdapter.Notice(error instanceof Error ? error.message : '打开文档失败');
 		}
-	}, [createProject]);
+	}, [createProject, persistResolvedMarkdownAssets, uploadProjectAssets]);
+
+	const openDesktopDocumentPath = useCallback(async (path: string) => {
+		if (/\.pdf$/i.test(path)) {
+			try {
+				const file = await readDesktopPdf(path);
+				await openDocumentFiles([file]);
+			} catch (error) {
+				new webAdapter.Notice(error instanceof Error ? error.message : '打开 PDF 失败');
+			}
+			return;
+		}
+		if (!/\.(?:md|markdown)$/i.test(path)) {
+			new webAdapter.Notice('请选择 Markdown 或 PDF 文档');
+			return;
+		}
+		if (assetTaskLockRef.current) return;
+
+		assetTaskLockRef.current = true;
+		setAssetTaskProgress({stage: 'importing', current: 0, total: 1, label: '正在分析文档依赖'});
+		let importedProject: StandaloneProject | null = null;
+		let importedAssets: MarkdownLocalAsset[] = [];
+		let importedMarkdown = '';
+		try {
+			const bundle = await importDesktopMarkdown(path, (progress) => {
+				setAssetTaskProgress({
+					stage: 'importing',
+					current: progress.current,
+					total: Math.max(1, progress.total),
+					label: progress.label
+				});
+			});
+			importedAssets = bundle.assets;
+			importedMarkdown = bundle.markdown;
+			importedProject = await createProject({
+				title: bundle.name.replace(/\.(?:md|markdown)$/i, ''),
+				markdown: bundle.markdown,
+				sourceMarkdownPath: bundle.sourcePath,
+				localAssets: bundle.assets
+			});
+			if (!importedProject) return;
+
+			const dependencyCount = bundle.assets.length + bundle.missingSources.length;
+			new webAdapter.Notice(bundle.missingSources.length > 0
+				? `已打开 ${bundle.name}，${bundle.assets.length} 个素材已入库，仍缺少 ${bundle.missingSources.length} 个`
+				: dependencyCount > 0
+					? `已打开 ${bundle.name}，${bundle.assets.length} 个素材已自动入库`
+					: `已打开文档: ${bundle.name}`
+			);
+			if (bundle.missingSources.length > 0) setAssetMenuOpen(true);
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '打开文档失败');
+		} finally {
+			assetTaskLockRef.current = false;
+			setAssetTaskProgress(null);
+		}
+
+		if (
+			importedProject &&
+			importedAssets.length > 0 &&
+			settingsRef.current.cloudStorage?.autoUploadLocalAssets
+		) {
+			await uploadProjectAssets(importedProject.id, importedAssets, importedMarkdown);
+		}
+	}, [createProject, openDocumentFiles, uploadProjectAssets]);
+
+	const openDocumentPicker = useCallback(async () => {
+		if (!isDesktopRuntime()) {
+			openDocumentInputRef.current?.click();
+			return;
+		}
+		try {
+			const path = await pickDesktopDocumentPath();
+			if (path) await openDesktopDocumentPath(path);
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '打开文件选择器失败');
+		}
+	}, [openDesktopDocumentPath]);
+
+	const refreshDesktopMarkdownAssets = useCallback(async (
+		projectId: string,
+		sourcePath: string,
+		markdownContent: string
+	) => {
+		const assetUserId = authUserIdRef.current;
+		if (assetTaskLockRef.current) return;
+		assetTaskLockRef.current = true;
+		setAssetTaskProgress({stage: 'importing', current: 0, total: 1, label: '正在分析粘贴内容'});
+		let nextAssets: MarkdownLocalAsset[] = [];
+		try {
+			const bundle = await importDesktopMarkdownDependencies(sourcePath, markdownContent, (progress) => {
+				setAssetTaskProgress({
+					stage: 'importing',
+					current: progress.current,
+					total: Math.max(1, progress.total),
+					label: progress.label
+				});
+			});
+			if (authUserIdRef.current !== assetUserId) return;
+			const currentProject = projectsRef.current.find((project) => project.id === projectId);
+			const currentAssets = new Map(
+				(currentProject?.localAssets || []).map((asset) => [asset.source, asset])
+			);
+			nextAssets = bundle.assets.map((asset) => ({
+				...asset,
+				cloudUrl: currentAssets.get(asset.source)?.cloudUrl
+			}));
+			setProjects((current) => current.map((project) => project.id === projectId
+				? {...project, localAssets: nextAssets, updatedAt: new Date().toISOString()}
+				: project
+			));
+			new webAdapter.Notice(bundle.missingSources.length > 0
+				? `已自动导入 ${nextAssets.length} 个素材，仍缺少 ${bundle.missingSources.length} 个`
+				: `已自动导入 ${nextAssets.length} 个素材`
+			);
+			if (bundle.missingSources.length > 0) setAssetMenuOpen(true);
+		} catch (error) {
+			new webAdapter.Notice(error instanceof Error ? error.message : '粘贴素材分析失败');
+		} finally {
+			assetTaskLockRef.current = false;
+			setAssetTaskProgress(null);
+		}
+
+		if (nextAssets.length > 0 && settingsRef.current.cloudStorage?.autoUploadLocalAssets) {
+			await uploadProjectAssets(projectId, nextAssets, markdownContent);
+		}
+	}, [uploadProjectAssets]);
+
+	useEffect(() => {
+		if (!isDesktopRuntime()) return;
+		let disposed = false;
+		let disconnect: (() => void) | undefined;
+		void connectDesktopDocumentDrop({
+			onDrop: (path) => void openDesktopDocumentPath(path),
+			onHoverChange: setIsDraggingDocument
+		}).then((unsubscribe) => {
+			if (disposed) unsubscribe();
+			else disconnect = unsubscribe;
+		});
+		return () => {
+			disposed = true;
+			disconnect?.();
+		};
+	}, [openDesktopDocumentPath]);
 
 	const handleDocumentDragEnter = useCallback((event: React.DragEvent<HTMLDivElement>) => {
 		if (!event.dataTransfer.types.includes('Files')) return;
@@ -1399,9 +1968,8 @@ export const StandaloneApp: React.FC = () => {
 		event.preventDefault();
 		documentDragDepthRef.current = 0;
 		setIsDraggingDocument(false);
-		const [file] = Array.from(event.dataTransfer.files);
-		if (file) void openDocumentFile(file);
-	}, [openDocumentFile]);
+		void openDocumentFiles(Array.from(event.dataTransfer.files));
+	}, [openDocumentFiles]);
 
 	const commitDocumentTitle = useCallback((title: string) => {
 		const nextTitle = normalizeDocumentTitle(title);
@@ -1492,7 +2060,10 @@ export const StandaloneApp: React.FC = () => {
 		}
 
 		if (projectId === activeProjectId) {
-			openProject(nextProjects[Math.min(projectIndex, nextProjects.length - 1)] || nextProjects[0]);
+			openProject(
+				nextProjects[Math.min(projectIndex, nextProjects.length - 1)] || nextProjects[0],
+				'replace'
+			);
 		}
 
 		if (user && loadedLovstudioUserRef.current === user.id) {
@@ -1528,6 +2099,7 @@ export const StandaloneApp: React.FC = () => {
 
 	const saveProjectsToLovstudio = useCallback(async (projectsToSave: StandaloneProject[]) => {
 		if (!user || projectsToSave.length === 0) return;
+		const syncUserId = user.id;
 
 		const syncedProjects = projectsToSave.filter((project) => project.lovstudioSyncedAt);
 		const newProjects = projectsToSave.filter((project) => !project.lovstudioSyncedAt);
@@ -1547,6 +2119,7 @@ export const StandaloneApp: React.FC = () => {
 			const savedProject = await createLovstudioProject(project);
 			savedRows.push(projectToLovstudioRow(savedProject, user.id) as LovstudioProjectRow);
 		}
+		if (authUserIdRef.current !== syncUserId) return;
 
 		const syncedAtById = new Map(savedRows.map((row) => [row.id, row.updated_at]));
 		setProjects((current) => current.map((project) => {
@@ -1573,28 +2146,55 @@ export const StandaloneApp: React.FC = () => {
 	}, [user]);
 
 	const syncProjectsWithLovstudio = useCallback(async () => {
-		if (!user || syncInFlightRef.current) return;
-		syncInFlightRef.current = true;
+		if (!user || syncInFlightRef.current === user.id) return;
+		const syncUserId = user.id;
+		syncInFlightRef.current = syncUserId;
 		setLovstudioSyncError(null);
 		try {
-			const localProjects = getCurrentProjects(false);
+			const isInitialAccountLoad = loadedLovstudioUserRef.current !== user.id;
+			const storedState = isInitialAccountLoad ? loadAccountProjectState(user.id) : null;
+			const accountSeedState = storedState || createGuestProjectState();
+			const localProjects = isInitialAccountLoad
+				? storedState?.projects || []
+				: getCurrentProjects(false);
+			if (isInitialAccountLoad) {
+				persistentStorageService.setDataOwner(user.id);
+				setUploadedImagesOwner(user.id);
+				setAtomStorageOwner(user.id);
+				settingsRef.current = loadAccountSettings(user.id);
+				loadedLovstudioUserRef.current = user.id;
+				setProjects(accountSeedState.projects);
+				openProject(
+					accountSeedState.projects.find((project) => project.id === accountSeedState.activeProjectId)
+						|| accountSeedState.projects[0],
+					'replace'
+				);
+			}
 			const remoteProjects = await loadProjectsFromLovstudio();
+			if (authUserIdRef.current !== syncUserId) return;
 			const mergedProjects = mergeProjectsByUpdatedAt(localProjects, remoteProjects);
-			const nextProjects = mergedProjects.length ? mergedProjects : localProjects;
-			const nextActiveProject = nextProjects.find((project) => project.id === activeProjectId) || nextProjects[0];
+			const nextProjects = mergedProjects.length ? mergedProjects : accountSeedState.projects;
+			const pendingRouteProjectId = pendingRouteProjectIdRef.current;
+			const nextActiveProject = (
+				pendingRouteProjectId
+					? nextProjects.find((project) => project.id === pendingRouteProjectId)
+					: undefined
+			) || nextProjects.find((project) => project.id === storedState?.activeProjectId)
+				|| (isInitialAccountLoad ? undefined : nextProjects.find((project) => project.id === activeProjectId))
+				|| nextProjects[0];
 
 			setProjects(nextProjects);
-			if (nextActiveProject && nextActiveProject.id !== activeProjectId) {
-				openProject(nextActiveProject);
+			if (nextActiveProject) {
+				openProject(nextActiveProject, 'replace');
 			}
 			await saveProjectsToLovstudio(nextProjects);
-			loadedLovstudioUserRef.current = user.id;
 		} catch (error) {
+			if (authUserIdRef.current !== syncUserId) return;
 			const message = error instanceof Error ? error.message : 'Lovstudio 同步失败';
 			setLovstudioSyncError(message);
 			new webAdapter.Notice(message);
 		} finally {
-			syncInFlightRef.current = false;
+			if (syncInFlightRef.current === syncUserId) syncInFlightRef.current = null;
 		}
 	}, [
 		activeProjectId,
@@ -1608,9 +2208,20 @@ export const StandaloneApp: React.FC = () => {
 	useEffect(() => {
 		if (authLoading) return;
 		if (!user) {
+			const wasAuthenticated = loadedLovstudioUserRef.current !== null;
+			persistentStorageService.setDataOwner(null);
+			setUploadedImagesOwner(null);
+			setAtomStorageOwner(null);
 			loadedLovstudioUserRef.current = null;
-			syncInFlightRef.current = false;
+			syncInFlightRef.current = null;
 			setLovstudioSyncError(null);
+			if (wasAuthenticated) {
+				const guestState = createGuestProjectState();
+				settingsRef.current = defaultSettings;
+				setProjects(guestState.projects);
+				openProject(guestState.projects[0], 'replace');
+				pendingRouteProjectIdRef.current = null;
+			}
 			return;
 		}
 		if (loadedLovstudioUserRef.current === user.id) return;
@@ -1620,8 +2231,10 @@ export const StandaloneApp: React.FC = () => {
 
 	useEffect(() => {
 		if (authLoading) return;
+		const creditUserId = user?.id || null;
 
 		void refreshCreditState().catch((error) => {
+			if (authUserIdRef.current !== creditUserId) return;
 			const message = error instanceof Error ? error.message : 'Lovstudio credits 读取失败';
 			setLovstudioSyncError(message);
 		});
@@ -1669,8 +2282,8 @@ export const StandaloneApp: React.FC = () => {
 			openLovpenSection('personal');
 			return;
 		}
-		openAuthPage();
-	}, [openAuthPage, openLovpenSection, user]);
+		requestLogin();
+	}, [openLovpenSection, requestLogin, user]);
 
 	const handleSignOut = useCallback(async (event: React.MouseEvent<HTMLButtonElement>) => {
 		event.stopPropagation();
@@ -1683,18 +2296,17 @@ export const StandaloneApp: React.FC = () => {
 	}, [signOut]);
 
 	const updateSettings = useCallback((update: Partial<ViteReactSettings>) => {
-		setSettings((current) => {
-			const next = {
-				...current,
-				...update,
-				personalInfo: {
-					...current.personalInfo,
-					...(update.personalInfo || {})
-				}
-			};
-			writeSettings(next);
-			return next;
-		});
+		const current = settingsRef.current;
+		const next = {
+			...current,
+			...update,
+			personalInfo: {
+				...current.personalInfo,
+				...(update.personalInfo || {})
+			}
+		};
+		settingsRef.current = next;
+		setSettings(next);
 	}, []);
 
 	const applyTemplateKit = useCallback(async (kitId: string) => {
@@ -1743,8 +2355,41 @@ export const StandaloneApp: React.FC = () => {
 
 	const handleEditorPaste = useCallback(async (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
 		const items = Array.from(event.clipboardData?.items || []);
+		const clipboardFiles = items
+			.filter((item) => item.kind === 'file')
+			.map((item) => item.getAsFile())
+			.filter((file): file is File => Boolean(file));
+		if (clipboardFiles.some((file) => /\.(md|markdown)$/i.test(file.name))) {
+			event.preventDefault();
+			await openDocumentFiles(clipboardFiles);
+			return;
+		}
 		const imageItems = items.filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
-		if (imageItems.length === 0) return;
+		if (imageItems.length === 0) {
+			const pastedText = event.clipboardData.getData('text/plain');
+			const pastedReferences = extractMarkdownAssetReferences(pastedText);
+			if (pastedReferences.length > 0) {
+				const project = projectsRef.current.find((candidate) => candidate.id === activeProjectIdRef.current);
+				if (isDesktopRuntime() && project?.sourceMarkdownPath) {
+					event.preventDefault();
+					const textarea = event.currentTarget;
+					const start = textarea.selectionStart;
+					const nextMarkdown = markdownRef.current.slice(0, start)
+						+ pastedText
+						+ markdownRef.current.slice(textarea.selectionEnd);
+					markdownRef.current = nextMarkdown;
+					setMarkdown(nextMarkdown);
+					requestAnimationFrame(() => {
+						const cursor = start + pastedText.length;
+						textarea.selectionStart = textarea.selectionEnd = cursor;
+					});
+					await refreshDesktopMarkdownAssets(project.id, project.sourceMarkdownPath, nextMarkdown);
+					return;
+				}
+				new webAdapter.Notice(`已分析粘贴内容，发现 ${pastedReferences.length} 个本地素材依赖`);
+			}
+			return;
+		}
 
 		event.preventDefault();
 
@@ -1786,7 +2431,7 @@ export const StandaloneApp: React.FC = () => {
 				return prev.replace(placeholders[idx], `![](${result.imageUrl})`);
 			});
 		}
-	}, [uploadImageFile]);
+	}, [openDocumentFiles, refreshDesktopMarkdownAssets, uploadImageFile]);
 
 	const goConfigureCloudStorage = useCallback(() => {
 		const current = settingsRef.current.cloudStorage ?? defaultCloudStorageSettings;
@@ -1854,7 +2499,6 @@ export const StandaloneApp: React.FC = () => {
 			onSettingsChange: updateSettings,
 			onPersonalInfoChange: (info: PersonalInfo) => {
 				setPersonalInfo(info);
-				writePersonalInfo(info);
 				updateSettings({personalInfo: info});
 			},
 			onArticleInfoChange: (info) => {
@@ -1863,10 +2507,8 @@ export const StandaloneApp: React.FC = () => {
 					...info
 				};
 				setArticleInfo(next);
-				writeArticleInfo(next);
 			},
 			onSaveSettings: () => {
-				writeSettings(settingsRef.current);
 				new webAdapter.Notice('设置已保存');
 			},
 			persistentStorage: persistentStorageService,
@@ -1898,8 +2540,11 @@ export const StandaloneApp: React.FC = () => {
 	}, [applyTemplateKit, updateSettings, uploadDataUrl]);
 
 	const renderMarkdown = useMemo(
-		() => materializePdfAssetUrls(markdown, sourceFileUrls),
-		[markdown, sourceFileUrls]
+		() => materializePdfAssetUrls(
+			materializeMarkdownAssetUrls(markdown, activeLocalAssets, localAssetUrls),
+			sourceFileUrls
+		),
+		[activeLocalAssets, localAssetUrls, markdown, sourceFileUrls]
 	);
 	const articleHTML = useMemo(
 		() => renderStandaloneArticle(renderMarkdown, settings, articleInfo, personalInfo),
@@ -2090,6 +2735,14 @@ export const StandaloneApp: React.FC = () => {
 					mode === 'html' ? '（HTML格式）' : '';
 		new webAdapter.Notice(`已复制到剪贴板${modeText}`);
 	}, [settings]);
+	const currentReferencedSources = new Set(localAssetReferences.map((reference) => reference.source));
+	const pendingUploadAssets = activeLocalAssets.filter((asset) =>
+		currentReferencedSources.has(asset.source) && !asset.cloudUrl
+	);
+	const cloudConfigReady = isCloudConfigComplete(settings.cloudStorage);
+	const assetProgressPercent = assetTaskProgress?.total
+		? Math.round((assetTaskProgress.current / assetTaskProgress.total) * 100)
+		: 0;
 
 	return (
 		<>
@@ -2121,13 +2774,117 @@ export const StandaloneApp: React.FC = () => {
 					</div>
 				</DialogContent>
 			</Dialog>
+			<Dialog open={assetMenuOpen} onOpenChange={setAssetMenuOpen}>
+				<DialogContent className="max-h-[min(86vh,720px)] max-w-[min(92vw,620px)] overflow-hidden border-[#D8D2C4] bg-[#FDFCF9] p-0">
+					<DialogHeader className="border-b border-[#E8E3D8] bg-[#F7F4EE] px-5 py-4 pr-12">
+						<DialogTitle className="flex items-center gap-2 text-[#26231F]">
+							<Images size={18} strokeWidth={1.8} className="text-[#B9654C]" />
+							文档素材
+						</DialogTitle>
+						<DialogDescription className="text-[#7A7469]">
+							{localAssetReferences.length} 个本地依赖 · {activeLocalAssets.length} 个已入库 · {missingLocalAssetReferences.length} 个待补充
+						</DialogDescription>
+					</DialogHeader>
+					<div className="min-h-0 overflow-y-auto p-5">
+						<div className="grid grid-cols-3 gap-2">
+							<div className="rounded-lg border border-[#E5E0D6] bg-white px-3 py-2.5">
+								<div className="text-lg font-semibold tabular-nums text-[#26231F]">{activeLocalAssets.length}</div>
+								<div className="text-[11px] text-[#7A7469]">本地素材</div>
+							</div>
+							<div className="rounded-lg border border-[#E5E0D6] bg-white px-3 py-2.5">
+								<div className="text-lg font-semibold tabular-nums text-[#26231F]">{activeLocalAssets.filter((asset) => asset.cloudUrl).length}</div>
+								<div className="text-[11px] text-[#7A7469]">已云端化</div>
+							</div>
+							<div className={`rounded-lg border px-3 py-2.5 ${missingLocalAssetReferences.length ? 'border-[#E7C8B7] bg-[#FBF2ED]' : 'border-[#DDE3D6] bg-[#F4F7F1]'}`}>
+								<div className="text-lg font-semibold tabular-nums text-[#26231F]">{missingLocalAssetReferences.length}</div>
+								<div className="text-[11px] text-[#7A7469]">缺失依赖</div>
+							</div>
+						</div>
+
+						<div className="mt-4 flex items-center justify-between gap-4 rounded-lg border border-[#E5E0D6] bg-white px-3 py-2.5">
+							<div className="min-w-0">
+								<div className="text-xs font-medium text-[#26231F]">导入后自动上传</div>
+								<div className="mt-0.5 text-[11px] text-[#7A7469]">
+									{cloudConfigReady ? '上传完成后一次性替换为云端链接' : '先完成云存储配置即可启用'}
+								</div>
+							</div>
+							<button
+								type="button"
+								role="switch"
+								aria-checked={settings.cloudStorage?.autoUploadLocalAssets ?? false}
+								disabled={!cloudConfigReady}
+								onClick={() => updateSettings({
+									cloudStorage: {
+										...(settingsRef.current.cloudStorage || defaultCloudStorageSettings),
+										autoUploadLocalAssets: !(settingsRef.current.cloudStorage?.autoUploadLocalAssets ?? false)
+									}
+								})}
+								className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${settings.cloudStorage?.autoUploadLocalAssets ? 'bg-[#CC785C]' : 'bg-[#D8D2C4]'}`}
+							>
+								<span className={`absolute top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${settings.cloudStorage?.autoUploadLocalAssets ? 'translate-x-6' : 'translate-x-1'}`} />
+							</button>
+						</div>
+
+						<div className="mt-4 max-h-64 overflow-y-auto rounded-lg border border-[#E5E0D6] bg-white">
+							{activeLocalAssets.map((asset) => (
+								<div key={`${asset.source}-${asset.file.id}`} className="flex h-11 items-center gap-3 border-b border-[#EEEAE1] px-3 last:border-b-0">
+									<div className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[#F2EFE8] text-[#9B6757]">
+										<Images size={14} strokeWidth={1.8} />
+									</div>
+									<div className="min-w-0 flex-1">
+										<div className="truncate text-xs font-medium text-[#39352F]">{asset.file.name}</div>
+										<div className="truncate text-[10px] text-[#8A8175]">{asset.source}</div>
+									</div>
+									<span className={`inline-flex shrink-0 items-center gap-1 text-[10px] ${asset.cloudUrl ? 'text-[#55724E]' : 'text-[#8A6B4F]'}`}>
+										{asset.cloudUrl ? <Check size={12} /> : <Cloud size={12} />}
+										{asset.cloudUrl ? '云端' : '本地'}
+									</span>
+								</div>
+							))}
+							{missingLocalAssetReferences.map((reference) => (
+								<div key={reference.source} className="flex h-11 items-center gap-3 border-b border-[#EEEAE1] px-3 last:border-b-0">
+									<div className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-[#FBF2ED] text-[#B9654C]">
+										<CircleAlert size={14} strokeWidth={1.8} />
+									</div>
+									<div className="min-w-0 flex-1 truncate text-xs text-[#5F594F]">{reference.source}</div>
+									<span className="shrink-0 text-[10px] text-[#B9654C]">待补充</span>
+								</div>
+							))}
+							{activeLocalAssets.length === 0 && missingLocalAssetReferences.length === 0 ? (
+								<div className="grid h-24 place-items-center text-xs text-[#8A8175]">当前文档没有本地素材依赖</div>
+							) : null}
+						</div>
+
+						<div className="mt-4 flex flex-wrap items-center gap-2">
+							<button type="button" onClick={() => assetFileInputRef.current?.click()} className="inline-flex h-9 items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-3 text-xs font-medium text-[#4F4B45] hover:border-[#CC785C] hover:text-[#A75C45]">
+								<FolderInput size={14} strokeWidth={1.8} />
+								选择素材
+							</button>
+							<button type="button" onClick={() => assetFolderInputRef.current?.click()} className="inline-flex h-9 items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-3 text-xs font-medium text-[#4F4B45] hover:border-[#CC785C] hover:text-[#A75C45]">
+								<FolderOpen size={14} strokeWidth={1.8} />
+								选择文件夹
+							</button>
+							<div className="flex-1" />
+							<button
+								type="button"
+								disabled={!cloudConfigReady || pendingUploadAssets.length === 0 || Boolean(assetTaskProgress)}
+								onClick={() => void uploadProjectAssets(activeProjectId, activeLocalAssets, markdownRef.current)}
+								className="inline-flex h-9 items-center gap-2 rounded-md bg-[#CC785C] px-3 text-xs font-medium text-white hover:bg-[#B9654C] disabled:cursor-not-allowed disabled:bg-[#D8D2C4]"
+							>
+								<CloudUpload size={14} strokeWidth={1.8} />
+								上传全部{pendingUploadAssets.length > 0 ? ` (${pendingUploadAssets.length})` : ''}
+							</button>
+						</div>
+					</div>
+				</DialogContent>
+			</Dialog>
 			<AlertDialog open={cloudConfigPromptOpen} onOpenChange={setCloudConfigPromptOpen}>
 				<AlertDialogContent>
 					<AlertDialogHeader>
 						<AlertDialogTitle>需要先配置图床</AlertDialogTitle>
 						<AlertDialogDescription>
-							粘贴图片需要将图片上传到你的图床后插入链接。当前未启用七牛云存储。
-							前往「云存储」配置 4 个字段（约 1 分钟）后，即可粘贴图片自动上传。
+							将本地素材转为云端链接需要先启用七牛云存储。
+							完成「云存储」配置后，可以手动一键上传，也可以开启导入后自动上传。
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>
@@ -2136,8 +2893,24 @@ export const StandaloneApp: React.FC = () => {
 					</AlertDialogFooter>
 				</AlertDialogContent>
 			</AlertDialog>
+			<AlertDialog open={guestLoginPromptOpen} onOpenChange={setGuestLoginPromptOpen}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>登录将进入独立账号空间</AlertDialogTitle>
+						<AlertDialogDescription>
+							当前访客内容只存在于本次会话，不会迁移到登录账号。登录后会打开该账号自己的文档和素材。
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					<AlertDialogFooter>
+						<AlertDialogCancel>继续访客编辑</AlertDialogCancel>
+						<AlertDialogAction onClick={confirmGuestLogin}>放弃访客内容并登录</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
 			<div
-				className="relative h-screen w-full overflow-hidden bg-[#ECE8DF] p-2 text-[#181818] sm:p-3 lg:p-4"
+				className={`relative h-screen w-full overflow-hidden bg-[#ECE8DF] text-[#181818] ${
+					desktopRuntime ? 'p-0' : 'p-2 sm:p-3 lg:p-4'
+				}`}
 				onDragEnter={handleDocumentDragEnter}
 				onDragOver={handleDocumentDragOver}
 				onDragLeave={handleDocumentDragLeave}
@@ -2146,16 +2919,56 @@ export const StandaloneApp: React.FC = () => {
 				<input
 					ref={openDocumentInputRef}
 					type="file"
-					accept=".md,.markdown,.pdf,text/markdown,application/pdf"
+					accept=".md,.markdown,.pdf,text/markdown,application/pdf,image/*,audio/*,video/*,.svg"
+					multiple
 					className="hidden"
 					onChange={(event) => {
-						const [file] = Array.from(event.currentTarget.files || []);
-						if (file) void openDocumentFile(file);
+						const files = Array.from(event.currentTarget.files || []);
+						if (files.length > 0) void openDocumentFiles(files);
 						event.currentTarget.value = '';
 					}}
 				/>
+				<input
+					ref={assetFileInputRef}
+					type="file"
+					accept="image/*,audio/*,video/*,.svg"
+					multiple
+					className="hidden"
+					onChange={(event) => {
+						void attachAssetsToActiveProject(Array.from(event.currentTarget.files || []));
+						event.currentTarget.value = '';
+					}}
+				/>
+				<input
+					ref={assetFolderInputRef}
+					type="file"
+					multiple
+					{...{webkitdirectory: ''}}
+					className="hidden"
+					onChange={(event) => {
+						void attachAssetsToActiveProject(Array.from(event.currentTarget.files || []));
+						event.currentTarget.value = '';
+					}}
+				/>
+				{assetTaskProgress ? (
+					<div className="pointer-events-none absolute bottom-4 right-4 z-[120] w-[min(320px,calc(100%-32px))] rounded-xl border border-[#D8D2C4] bg-[#FDFCF9]/98 p-3 shadow-[0_12px_36px_rgba(47,43,37,0.18)] backdrop-blur-sm">
+						<div className="flex items-center gap-2">
+							<LoaderCircle size={15} className="shrink-0 animate-spin text-[#B9654C]" />
+							<div className="min-w-0 flex-1 truncate text-xs font-medium text-[#39352F]">
+								{assetTaskProgress.stage === 'uploading' ? '正在上传素材' : '正在整理素材'}
+							</div>
+							<div className="text-[11px] tabular-nums text-[#7A7469]">{assetProgressPercent}%</div>
+						</div>
+						<div className="mt-2 h-1 overflow-hidden rounded-full bg-[#E8E3D8]">
+							<div className="h-full rounded-full bg-[#CC785C] transition-[width] duration-200" style={{width: `${assetProgressPercent}%`}} />
+						</div>
+						<div className="mt-1.5 truncate text-[10px] text-[#8A8175]">{assetTaskProgress.label}</div>
+					</div>
+				) : null}
 				{pdfImportProgress ? (
-					<div className="absolute inset-2 z-[110] grid place-items-center rounded-lg border border-[#D8D2C4] bg-[#FDFCF9]/98 sm:inset-3 lg:inset-4">
+					<div className={`absolute z-[110] grid place-items-center border border-[#D8D2C4] bg-[#FDFCF9]/98 ${
+						desktopRuntime ? 'inset-0 rounded-none' : 'inset-2 rounded-lg sm:inset-3 lg:inset-4'
+					}`}>
 						<div className="flex w-full max-w-sm flex-col items-center px-6 text-center">
 							<div className="grid h-12 w-12 place-items-center rounded-full bg-[#F1E3DC] text-[#B9654C]">
 								<LoaderCircle size={22} strokeWidth={1.8} className="animate-spin" />
@@ -2173,7 +2986,9 @@ export const StandaloneApp: React.FC = () => {
 						</div>
 					</div>
 				) : isDraggingDocument ? (
-					<div className="pointer-events-none absolute inset-2 z-[100] grid place-items-center rounded-lg border-2 border-dashed border-[#CC785C] bg-[#FDFCF9]/95 sm:inset-3 lg:inset-4">
+					<div className={`pointer-events-none absolute z-[100] grid place-items-center border-2 border-dashed border-[#CC785C] bg-[#FDFCF9]/95 ${
+						desktopRuntime ? 'inset-0 rounded-none' : 'inset-2 rounded-lg sm:inset-3 lg:inset-4'
+					}`}>
 						<div className="flex max-w-sm flex-col items-center px-6 text-center">
 							<div className="grid h-12 w-12 place-items-center rounded-full bg-[#F1E3DC] text-[#B9654C]">
 								<Upload size={22} strokeWidth={1.8} />
@@ -2185,10 +3000,12 @@ export const StandaloneApp: React.FC = () => {
 				) : null}
 				<div
 					ref={layoutRef}
-					className="grid h-full overflow-hidden rounded-lg border border-[#D8D2C4] bg-[#FDFCF9] shadow-[0_18px_48px_rgba(47,43,37,0.12)]"
+					className={`grid h-full overflow-hidden border border-[#D8D2C4] bg-[#FDFCF9] shadow-[0_18px_48px_rgba(47,43,37,0.12)] ${
+						desktopRuntime ? 'rounded-none' : 'rounded-lg'
+					}`}
 					style={{
-					width: `min(100%, ${WORKSPACE_MAX_WIDTH_CSS_PX}px)`,
-					marginInline: 'auto',
+						width: desktopRuntime ? '100%' : `min(100%, ${WORKSPACE_MAX_WIDTH_CSS_PX}px)`,
+						marginInline: desktopRuntime ? 0 : 'auto',
 					...(isWideLayout
 						? isMarketView
 							? {
@@ -2233,7 +3050,7 @@ export const StandaloneApp: React.FC = () => {
 										type="button"
 										disabled={Boolean(pdfImportProgress)}
 										className="flex h-9 w-full items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-left text-sm font-medium text-[#4F4B45] transition-colors hover:bg-[#F2F0EA] disabled:cursor-wait disabled:bg-[#F2F0EA] disabled:text-[#8A8175]"
-										onClick={() => openDocumentInputRef.current?.click()}
+						onClick={() => void openDocumentPicker()}
 									>
 										<FolderOpen size={15} strokeWidth={1.8} />
 										<span>{pdfImportProgress ? '正在转换 PDF' : '打开文档'}</span>
@@ -2277,10 +3094,21 @@ export const StandaloneApp: React.FC = () => {
 												: 'border-transparent hover:border-[#E1DED4] hover:bg-white/70'
 										}`}
 									>
-										<button
-											type="button"
+										<a
+											href={getProjectRoute(project.id)}
+											aria-current={isActive ? 'page' : undefined}
 											className="min-w-0 flex-1 text-left"
-											onClick={() => openProject(project)}
+											onClick={(event) => {
+												if (
+													event.button !== 0 ||
+													event.metaKey ||
+													event.ctrlKey ||
+													event.shiftKey ||
+													event.altKey
+												) return;
+												event.preventDefault();
+												openProject(project);
+											}}
 										>
 											<div className="truncate text-sm font-medium text-[#26231F]">
 												{project.title}
@@ -2304,7 +3132,7 @@ export const StandaloneApp: React.FC = () => {
 													</span>
 												) : null}
 											</div>
-										</button>
+										</a>
 										<button
 											type="button"
 											aria-label={`删除文档 ${project.title}`}
@@ -2318,6 +3146,24 @@ export const StandaloneApp: React.FC = () => {
 							})}
 						</div>
 						<div className="border-t border-[#E1DED4] p-3">
+							{!user && !authLoading ? (
+								<div className="mb-2 rounded-md border border-[#E7C8B7] bg-[#FBF2ED] px-2.5 py-2.5">
+									<div className="flex items-start gap-2">
+										<CircleAlert size={14} strokeWidth={1.8} className="mt-0.5 shrink-0 text-[#B9654C]" />
+										<div className="min-w-0">
+											<div className="text-xs font-medium text-[#6E3F31]">访客内容仅保留当前会话</div>
+											<div className="mt-1 text-[11px] leading-4 text-[#8B5B4C]">刷新、关闭或登录后将丢失；登录账号之间彼此独立。</div>
+										</div>
+									</div>
+									<button
+										type="button"
+										className="mt-2 h-7 w-full rounded-md bg-[#CC785C] px-2 text-[11px] font-medium text-white hover:bg-[#B9654C]"
+										onClick={requestLogin}
+									>
+										登录后安全保存
+									</button>
+								</div>
+							) : null}
 							<div className="flex items-center gap-2 rounded-md border border-[#E1DED4] bg-white px-2.5 py-2">
 								<button
 									type="button"
@@ -2657,7 +3503,7 @@ export const StandaloneApp: React.FC = () => {
 													}}
 													className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[#181818] outline-none hover:border-[#E1DED4] hover:bg-white focus:border-[#CC785C] focus:bg-white"
 												/>
-												{activeSourceDocument ? (
+											{activeSourceDocument ? (
 													<button
 														type="button"
 														className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-xs font-medium text-[#5F594F] hover:border-[#CC785C] hover:text-[#A75C45]"
@@ -2666,8 +3512,26 @@ export const StandaloneApp: React.FC = () => {
 														<FileSearch size={14} strokeWidth={1.8} />
 														<span>原 PDF</span>
 													</button>
+											) : null}
+											<button
+												type="button"
+												aria-label="管理文档素材"
+												className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+													missingLocalAssetReferences.length > 0
+														? 'border-[#E7C8B7] bg-[#FBF2ED] text-[#A75C45] hover:border-[#CC785C]'
+														: 'border-[#D8D2C4] bg-white text-[#5F594F] hover:border-[#CC785C] hover:text-[#A75C45]'
+												}`}
+												onClick={() => setAssetMenuOpen(true)}
+											>
+												<Images size={14} strokeWidth={1.8} />
+												<span>素材</span>
+												{localAssetReferences.length > 0 ? (
+													<span className="min-w-4 rounded-full bg-[#F1E3DC] px-1 text-center text-[10px] tabular-nums text-[#9B5A46]">
+														{missingLocalAssetReferences.length || localAssetReferences.length}
+													</span>
 												) : null}
-											</div>
+											</button>
+										</div>
 									<textarea
 										value={markdown}
 										onChange={(event) => setMarkdown(event.target.value)}
@@ -2706,18 +3570,15 @@ export const StandaloneApp: React.FC = () => {
 										onThemeColorChange={(color) => updateSettings({themeColor: color})}
 										onRenderArticle={() => new webAdapter.Notice('文章已渲染')}
 										onSaveSettings={() => {
-											writeSettings(settingsRef.current);
 											new webAdapter.Notice('设置已保存');
 										}}
 										onUpdateCSSVariables={() => undefined}
 										onExpandedSectionsChange={(sections) => updateSettings({expandedAccordionSections: sections})}
 										onArticleInfoChange={(info) => {
 											setArticleInfo(info);
-											writeArticleInfo(info);
 										}}
 										onPersonalInfoChange={(info) => {
 											setPersonalInfo(info);
-											writePersonalInfo(info);
 											updateSettings({personalInfo: info});
 										}}
 										onSettingsChange={updateSettings}

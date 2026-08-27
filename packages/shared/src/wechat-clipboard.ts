@@ -37,6 +37,24 @@ const removeLovpenActionElements = (container: HTMLElement): void => {
 	container.querySelectorAll(LOVPEN_ACTION_SELECTOR).forEach((element) => element.remove());
 };
 
+const normalizeWechatImageStyles = (container: HTMLElement): void => {
+	container.querySelectorAll('img').forEach((image) => {
+		const imageElement = image as HTMLElement;
+		imageElement.style.maxWidth = '100%';
+		imageElement.style.height = 'auto';
+
+		if (!imageElement.closest('.lovpen-image-figure')) return;
+
+		imageElement.style.removeProperty('margin');
+		imageElement.style.removeProperty('margin-top');
+		imageElement.style.removeProperty('margin-bottom');
+		imageElement.style.removeProperty('margin-left');
+		imageElement.style.removeProperty('margin-right');
+		imageElement.style.display = 'block';
+		imageElement.style.margin = '0 auto';
+	});
+};
+
 const isUsefulStyleValue = (value: string): boolean =>
 	Boolean(value) && value !== 'none' && value !== 'normal' && value !== '0px';
 
@@ -270,6 +288,7 @@ export const extractWechatClipboardHTML = (
 			appendInlineComputedStyles(originalElement, cloneElement, baseStyles);
 		});
 
+		normalizeWechatImageStyles(clone);
 		removeLovpenActionElements(clone);
 		removeWechatUnsupportedElements(clone);
 		preserveCodeSpacing(clone);
@@ -278,6 +297,7 @@ export const extractWechatClipboardHTML = (
 	} catch {
 		const tempContainer = document.createElement('div');
 		tempContainer.innerHTML = fallbackContent;
+		normalizeWechatImageStyles(tempContainer);
 		removeLovpenActionElements(tempContainer);
 		removeWechatUnsupportedElements(tempContainer);
 		preserveCodeSpacing(tempContainer);

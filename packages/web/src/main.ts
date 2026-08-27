@@ -1,0 +1,1 @@
+import '@lovpen/frontend/standalone';

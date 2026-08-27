@@ -5,7 +5,7 @@ from setuptools import find_packages, setup
 
 setup(
     name="lovpen-cli",
-    version="0.2.0",
+    version="0.26.0",
     description='Render Lovpen Markdown as standalone or browser-derived WeChat HTML and inspect its publishing resources.',
     packages=find_packages("src"),
     package_dir={"": "src"},

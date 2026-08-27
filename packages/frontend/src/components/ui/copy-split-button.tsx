@@ -13,64 +13,52 @@ const EXPORT_OPTION_IDS = new Set(['pdf', 'arxiv']);
 
 interface CopySplitButtonProps {
 	onCopy: (option: CopyOption) => void;
+	children: React.ReactElement<CopySplitButtonOptionProps>[];
 	currentOption?: CopyOption;
 	className?: string;
 	iconOnly?: boolean;
 }
 
-// 预设的复制选项
-export const COPY_OPTIONS: CopyOption[] = [
-	{
-		id: 'wechat',
-		name: '微信公众号',
-		description: '复制为适合微信公众号的格式',
-		icon: '📱',
-	},
-	{
-		id: 'html',
-		name: 'HTML格式',
-		description: '复制为标准HTML格式',
-		icon: '📄',
-	},
-	{
-		id: 'image',
-		name: '图片',
-		description: '生成并复制为图片',
-		icon: '🖼️',
-	},
-	{
-		id: 'zhihu',
-		name: '知乎',
-		description: '复制为适合知乎的格式',
-		icon: '🎓',
-	},
-	{
-		id: 'xiaohongshu',
-		name: '小红书',
-		description: '复制为适合小红书的格式',
-		icon: '📕',
-	},
-	{
-		id: 'pdf',
-		name: 'PDF',
-		description: '导出为 PDF 文件',
-		icon: '📑',
-	},
-	{
-		id: 'arxiv',
-		name: 'arXiv',
-		description: '导出单个 PDF，便于提交到 arXiv',
-		icon: '🔬',
-	},
-];
+export interface CopySplitButtonOptionProps {
+	option: CopyOption;
+	isSelected?: boolean;
+	onPointerUp?: React.PointerEventHandler<HTMLDivElement>;
+	'data-insp-path'?: string;
+}
+
+export const CopySplitButtonOption: React.FC<CopySplitButtonOptionProps> = ({
+	option,
+	isSelected = false,
+	onPointerUp,
+	'data-insp-path': inspectorPath,
+}) => (
+	<SelectItem value={option.id} onPointerUp={onPointerUp} data-insp-path={inspectorPath}>
+		<div className="pointer-events-none flex items-start gap-3 py-1">
+			<span className="text-lg flex-shrink-0">{option.icon}</span>
+			<div className="flex-1 min-w-0">
+				<div className="flex items-center gap-2 mb-1">
+					<span className="font-medium text-gray-900 text-sm">{option.name}</span>
+					{isSelected && (
+						<span className="inline-block w-2 h-2 bg-[#D97757] rounded-full flex-shrink-0"></span>
+					)}
+				</div>
+				<div className="text-xs text-gray-500 leading-relaxed">
+					{option.description}
+				</div>
+			</div>
+		</div>
+	</SelectItem>
+);
 
 export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	onCopy,
+	children,
 	currentOption,
 	className = '',
 	iconOnly = false
 }) => {
-	const [selectedOption, setSelectedOption] = useState<CopyOption>(currentOption || COPY_OPTIONS[0]);
+	const options = children.map(child => child.props.option);
+	const [selectedOption, setSelectedOption] = useState<CopyOption>(currentOption || options[0]);
 
 	const handleMainClick = () => {
 		console.log('🎯 [CopySplitButton] Main button clicked, selectedOption:', selectedOption);
@@ -81,12 +69,17 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 
 	const handleValueChange = (value: string) => {
 		console.log('🎯 [CopySplitButton] Dropdown value changed to:', value);
-		const option = COPY_OPTIONS.find(o => o.id === value);
+		const option = options.find(o => o.id === value);
 		console.log('🎯 [CopySplitButton] Found option:', option);
 		if (option) {
 			setSelectedOption(option);
 			onCopy(option);
 		}
+	};
+
+	const handleOptionPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+		// Radix selects on pointerup before Lovinsp can consume the following click.
+		if (event.altKey && event.shiftKey) event.preventDefault();
 	};
 
 	return (
@@ -117,24 +110,11 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 					<SelectValue/>
 				</SelectTrigger>
 				<SelectContent align="end" className="w-72">
-					{COPY_OPTIONS.map((option) => (
-						<SelectItem key={option.id} value={option.id}>
-							<div className="flex items-start gap-3 py-1">
-								<span className="text-lg flex-shrink-0">{option.icon}</span>
-								<div className="flex-1 min-w-0">
-									<div className="flex items-center gap-2 mb-1">
-										<span className="font-medium text-gray-900 text-sm">{option.name}</span>
-										{selectedOption.id === option.id && (
-											<span className="inline-block w-2 h-2 bg-[#D97757] rounded-full flex-shrink-0"></span>
-										)}
-									</div>
-									<div className="text-xs text-gray-500 leading-relaxed">
-										{option.description}
-									</div>
-								</div>
-							</div>
-						</SelectItem>
-					))}
+					{children.map(child => React.cloneElement(child, {
+						key: child.props.option.id,
+						isSelected: selectedOption.id === child.props.option.id,
+						onPointerUp: handleOptionPointerUp,
+					}))}
 				</SelectContent>
 			</Select>
 		</div>
