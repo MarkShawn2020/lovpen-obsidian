@@ -1,0 +1,5 @@
+node_modules
+**/node_modules
+**/.turbo
+packages/desktop/src-tauri/target
+.worktrees
