@@ -27,6 +27,7 @@ Lovpen transforms Markdown into professionally formatted content across Web, Des
 | Product | Entry |
 | --- | --- |
 | Web | [pen.lovstudio.ai](https://pen.lovstudio.ai) |
+| Mable | [mable.lovstudio.ai](https://mable.lovstudio.ai) for adaptive Markdown table layouts and PNG export |
 | Desktop | Download the signed macOS package from the [latest GitHub Release](https://github.com/markshawn2020/lovpen-obsidian/releases/latest) |
 | Obsidian | Install through BRAT or download `obsidian-lovpen.zip` from the latest Release |
 | Agent Skill | Download `lovpen-agent-skill.zip` from the latest Release and install the extracted `lovpen` folder |
@@ -44,6 +45,7 @@ Lovpen transforms Markdown into professionally formatted content across Web, Des
 - **35+ Themes**: Minimalist, academic, and creative styles
 - **Code Highlighting**: 20+ syntax themes with line numbers
 - **Smart Layout**: Auto-numbering H2 headings, intelligent spacing
+- **Mable Table Layout**: Height-and-density weighted Markdown table layouts with browser-auto comparison, reusable profiles, Caption/Logo branding, and PNG export
 - **Adaptive Links**: Platform-specific conversion (footnotes for WeChat)
 
 ### Multi-Platform

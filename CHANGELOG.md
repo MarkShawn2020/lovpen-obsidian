@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0] - 2026-08-29
+
+- 新增 Mable 移动端自适应表格工作台，并将 `mable.lovstudio.ai` 设为独立产品入口。
+- 支持高度与信息密度加权优化、局部字号压缩、八种表格风格、Auto 对照与 PNG 复制/导出。
+- 排版型号与 Profile 支持 URL 复用；Caption 与 Logo 纳入独立短指纹，Markdown 表格内容不进入网址。
+- Mable API 入口明确标注每次成功生成扣 3 Credits。
+
 ## [0.26.0] - 2026-08-27
 
 - 新增 Lovpen Desktop，支持原生文件选择、Markdown/PDF 拖放导入、本地关联素材管理与桌面登录回调
