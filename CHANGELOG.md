@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.4] - 2026-08-29
+
+- Mable 的 Caption 与 Logo 装饰区新增总开关；关闭后保留已有配置，但不进入预览、PNG 或 API 输出。
+- 装饰启用状态同步写入 Profile 与 URL 型号，并兼容既有 Profile 默认启用。
+
 ## [0.27.3] - 2026-08-29
 
 - Mable 的已保存 Profile 支持直接复制为可执行 API cURL，自动带入布局型号、Caption 与 2 倍图输出参数。
