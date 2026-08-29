@@ -58,6 +58,7 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from './ui/tabs';
 import {Textarea} from './ui/textarea';
 import {useAuth} from '../hooks/useAuth';
 import {
+	createMableProfileApiCurl,
 	deleteMableLayoutProfile,
 	listMableLayoutProfiles,
 	mergeMableLayoutProfiles,
@@ -951,6 +952,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 	const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
 	const [syncError, setSyncError] = useState<string | null>(null);
+	const [apiCopyState, setApiCopyState] = useState<'idle' | 'copying' | 'success' | 'error'>('idle');
 	const profilesRef = useRef(profiles);
 	const syncInFlightRef = useRef(false);
 	const profileOwnerRef = useRef<string | null>(null);
@@ -1115,6 +1117,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		const now = Date.now();
 		if (dialogMode === 'rename' && selectedProfile) {
 			const renamedProfile = {...selectedProfile, name, updatedAt: now};
+			setApiCopyState('idle');
 			setProfiles((current) => current.map((profile) =>
 				profile.id === selectedProfile.id ? renamedProfile : profile
 			));
@@ -1130,6 +1133,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 			};
 			setProfiles((current) => [...current, profile]);
 			setSelectedProfileId(profile.id);
+			setApiCopyState('idle');
 			void syncProfileChange(profile);
 		}
 		setDialogMode(null);
@@ -1141,6 +1145,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 			return;
 		}
 		const updatedProfile = {...selectedProfile, model: currentModel, decoration, updatedAt: Date.now()};
+		setApiCopyState('idle');
 		setProfiles((current) => current.map((profile) =>
 			profile.id === selectedProfile.id
 				? updatedProfile
@@ -1154,8 +1159,20 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		if (!profile) return;
 		const model = decodeTableLayoutModel(profile.model);
 		if (!model) return;
+		setApiCopyState('idle');
 		setSelectedProfileId(profile.id);
 		onApplyModel(model, profile.decoration);
+	};
+
+	const handleCopyProfileApi = async () => {
+		if (!selectedProfile) return;
+		setApiCopyState('copying');
+		try {
+			await navigator.clipboard.writeText(createMableProfileApiCurl(selectedProfile));
+			setApiCopyState('success');
+		} catch {
+			setApiCopyState('error');
+		}
 	};
 
 	const handleDeleteProfile = () => {
@@ -1163,6 +1180,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		const profileId = selectedProfile.id;
 		setProfiles((current) => current.filter((profile) => profile.id !== selectedProfile.id));
 		setSelectedProfileId('');
+		setApiCopyState('idle');
 		setDeleteDialogOpen(false);
 		if (!user) return;
 		writeProfileDeletions(user.id, [...readProfileDeletions(user.id), profileId]);
@@ -1263,6 +1281,11 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 							</Button>
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end">
+							<DropdownMenuItem disabled={!selectedProfile || apiCopyState === 'copying'} onSelect={() => void handleCopyProfileApi()}>
+								{apiCopyState === 'copying' ? <LoaderCircle className="animate-spin" /> : apiCopyState === 'success' ? <Check /> : <Code2 />}
+								{apiCopyState === 'success' ? 'API 已复制' : apiCopyState === 'error' ? '复制失败，重试' : '复制为 API'}
+							</DropdownMenuItem>
+							<DropdownMenuSeparator />
 							<DropdownMenuItem onSelect={() => openProfileDialog('create')}>
 								<Plus /> 另存为新 Profile
 							</DropdownMenuItem>

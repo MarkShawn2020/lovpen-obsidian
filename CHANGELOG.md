@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.27.3] - 2026-08-29
+
+- Mable 的已保存 Profile 支持直接复制为可执行 API cURL，自动带入布局型号、Caption 与 2 倍图输出参数。
+- 复制结果保留 Markdown 表格占位符与环境变量形式的 API Token，不写入当前表格内容或真实凭据；Profile 含 Logo 时明确提示当前 API 的能力边界。
+
 ## [0.27.2] - 2026-08-29
 
 - Mable 排版 Profile 接入 LovStudio 统一账号，登录后自动在本地缓存与云端之间同步。

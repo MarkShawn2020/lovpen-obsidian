@@ -15,6 +15,30 @@ export interface MableLayoutProfile {
 	updatedAt: number;
 }
 
+const quotePosixShellArgument = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
+
+export const createMableProfileApiCurl = (profile: MableLayoutProfile): string => {
+	const payload = JSON.stringify({
+		markdown: '<MARKDOWN_TABLE>',
+		model: profile.model,
+		caption: profile.decoration?.caption ?? '',
+		pixel_ratio: 2
+	}, null, 2);
+	const notes = [
+		'# 设置 MABLE_API_TOKEN，并把 <MARKDOWN_TABLE> 替换为标准 Markdown 表格后执行。'
+	];
+	if (profile.decoration?.logoUrl) {
+		notes.push('# 当前 Mable API 不接收 Logo；该 Logo 仍保留在云端 Profile 与网页导出中。');
+	}
+	return [
+		...notes,
+		"curl --request POST 'https://api.lovstudio.ai/mable/images' \\",
+		'  --header "Authorization: Bearer $MABLE_API_TOKEN" \\',
+		"  --header 'Content-Type: application/json' \\",
+		`  --data-binary ${quotePosixShellArgument(payload)}`
+	].join('\n');
+};
+
 type MableProfileRow = Tables<'mable_layout_profiles'>;
 
 const parseDecoration = (value: Json): MableProfileDecoration | undefined => {
