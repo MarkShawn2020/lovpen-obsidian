@@ -64,7 +64,7 @@ import {
 	mergeMableLayoutProfiles,
 	upsertMableLayoutProfile
 } from '../services/mableProfileSync';
-import type {MableLayoutProfile} from '../services/mableProfileSync';
+import type {MableLayoutProfile, MableProfileDecoration} from '../services/mableProfileSync';
 import {
 	analyzeTableLayoutTradeoff,
 	DEFAULT_TABLE_LAYOUT_OBJECTIVES,
@@ -248,7 +248,8 @@ const readTableLayoutProfiles = (): TableLayoutProfile[] => {
 			if (!profile || typeof profile !== 'object') return false;
 			const value = profile as Partial<TableLayoutProfile>;
 			const decorationIsValid = value.decoration === undefined || (
-				typeof value.decoration?.caption === 'string'
+				(value.decoration?.enabled === undefined || typeof value.decoration.enabled === 'boolean')
+				&& typeof value.decoration?.caption === 'string'
 				&& typeof value.decoration?.logoUrl === 'string'
 			);
 			return typeof value.id === 'string'
@@ -280,7 +281,8 @@ const readStoredProfiles = (storageKey: string): TableLayoutProfile[] => {
 				&& typeof value.model === 'string'
 				&& decodeTableLayoutModel(value.model) !== null
 				&& (value.decoration === undefined || (
-					typeof value.decoration.caption === 'string'
+					(value.decoration.enabled === undefined || typeof value.decoration.enabled === 'boolean')
+					&& typeof value.decoration.caption === 'string'
 					&& typeof value.decoration.logoUrl === 'string'
 				))
 				&& Number.isFinite(value.createdAt)
@@ -340,9 +342,8 @@ interface PersistedTableLayoutState {
 	inputPaneWidth: number;
 }
 
-interface TableDecorationState {
-	caption: string;
-	logoUrl: string;
+interface TableDecorationState extends MableProfileDecoration {
+	enabled: boolean;
 }
 
 const TABLE_DECORATION_STORAGE_KEY = 'mable.table-layout-decoration.v2';
@@ -352,12 +353,20 @@ const LEGACY_TABLE_DECORATION_STORAGE_KEYS = [
 ];
 const TABLE_DECORATION_DEFAULT_MIGRATION_KEY = 'mable.table-layout-decoration.default-caption.v1';
 const DEFAULT_TABLE_DECORATION: TableDecorationState = {
+	enabled: true,
 	caption: 'powered by mable.lovstudio.ai （移动端自适应表格）',
 	logoUrl: ''
 };
 
-const encodeTableDecorationModel = ({caption, logoUrl}: TableDecorationState): string => {
-	const source = JSON.stringify([caption, logoUrl]);
+const normalizeTableDecoration = (value: MableProfileDecoration): TableDecorationState => ({
+	enabled: value.enabled !== false,
+	caption: value.caption,
+	logoUrl: value.logoUrl
+});
+
+const encodeTableDecorationModel = (value: MableProfileDecoration): string => {
+	const {enabled, caption, logoUrl} = normalizeTableDecoration(value);
+	const source = JSON.stringify(enabled ? [caption, logoUrl] : [false, caption, logoUrl]);
 	let hash = 14695981039346656037n;
 	for (let index = 0; index < source.length; index += 1) {
 		hash ^= BigInt(source.charCodeAt(index));
@@ -375,6 +384,7 @@ const readTableDecoration = (): TableDecorationState => {
 		if (!serialized) return DEFAULT_TABLE_DECORATION;
 		const value = JSON.parse(serialized) as Partial<TableDecorationState>;
 		return {
+			enabled: value.enabled !== false,
 			caption: typeof value.caption === 'string'
 				? currentSerialized || value.caption.trim() ? value.caption.slice(0, 160) : DEFAULT_TABLE_DECORATION.caption
 				: DEFAULT_TABLE_DECORATION.caption,
@@ -396,7 +406,7 @@ const readInitialTableDecoration = (): TableDecorationState => {
 		: profiles;
 	for (const profile of candidates) {
 		if (profile?.decoration && encodeTableDecorationModel(profile.decoration) === decorationModel) {
-			return profile.decoration;
+			return normalizeTableDecoration(profile.decoration);
 		}
 	}
 	const persisted = readTableDecoration();
@@ -878,14 +888,23 @@ const TableDecorationControls: React.FC<TableDecorationControlsProps> = ({value,
 	<div className="col-span-2 space-y-2.5 rounded-lg border border-border bg-muted/20 p-3">
 		<div className="flex items-start justify-between gap-3">
 			<div>
-				<Label htmlFor="table-caption">Caption 与 Logo</Label>
-				<p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">进入复制与 PNG；不写入 m 或排版 Profile。</p>
+				<Label htmlFor="table-decoration-enabled">Caption 与 Logo</Label>
+				<p className="mt-0.5 text-[11px] leading-4 text-muted-foreground">关闭时保留配置，但不进入预览、PNG 或 API 输出。</p>
 			</div>
-			<ImageIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+			<div className="flex items-center gap-2">
+				<ImageIcon className="size-4 shrink-0 text-muted-foreground" />
+				<Switch
+					id="table-decoration-enabled"
+					checked={value.enabled}
+					onCheckedChange={(enabled) => onChange({...value, enabled})}
+					aria-label="启用 Caption 与 Logo"
+				/>
+			</div>
 		</div>
 		<Input
 			id="table-caption"
 			value={value.caption}
+			disabled={!value.enabled}
 			maxLength={160}
 			placeholder="可选，例如：数据来源：LovStudio"
 			onChange={(event) => onChange({...value, caption: event.target.value})}
@@ -896,10 +915,15 @@ const TableDecorationControls: React.FC<TableDecorationControlsProps> = ({value,
 				type="file"
 				accept="image/png,image/jpeg,image/webp,image/svg+xml"
 				className="sr-only"
+				disabled={!value.enabled}
 				onChange={onLogoFileChange}
 			/>
 			<Button type="button" variant="outline" size="sm" asChild>
-				<label htmlFor="table-logo-upload" className="cursor-pointer">
+				<label
+					htmlFor="table-logo-upload"
+					className={value.enabled ? 'cursor-pointer' : 'pointer-events-none cursor-not-allowed opacity-50'}
+					aria-disabled={!value.enabled}
+				>
 					<Upload /> {value.logoUrl ? '更换 Logo' : '选择 Logo'}
 				</label>
 			</Button>
@@ -914,6 +938,7 @@ const TableDecorationControls: React.FC<TableDecorationControlsProps> = ({value,
 						variant="ghost"
 						size="icon"
 						className="size-8 shrink-0"
+						disabled={!value.enabled}
 						onClick={() => onChange({...value, logoUrl: ''})}
 						aria-label="移除 Logo"
 					>
@@ -1059,7 +1084,10 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 					requestedProfile.model !== currentModel
 					|| !requestedProfile.decoration
 					|| encodeTableDecorationModel(requestedProfile.decoration) !== currentDecorationModel
-				) onApplyModel(requestedModel, requestedProfile.decoration);
+				) onApplyModel(
+					requestedModel,
+					requestedProfile.decoration ? normalizeTableDecoration(requestedProfile.decoration) : undefined
+				);
 				return;
 			}
 		}
@@ -1161,7 +1189,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		if (!model) return;
 		setApiCopyState('idle');
 		setSelectedProfileId(profile.id);
-		onApplyModel(model, profile.decoration);
+		onApplyModel(model, profile.decoration ? normalizeTableDecoration(profile.decoration) : undefined);
 	};
 
 	const handleCopyProfileApi = async () => {
@@ -1211,8 +1239,8 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		['最小列宽', `${formatPixels(settings.minColumnWidth)}px`],
 		['换行', settings.allowWrap ? '允许' : '单行省略'],
 		['目标', objectiveLabel],
-		['Caption', decoration.caption.trim() ? decoration.caption : '隐藏'],
-		['Logo', decoration.logoUrl ? '已配置' : '未配置']
+		['Caption', !decoration.enabled ? '已停用' : decoration.caption.trim() ? decoration.caption : '隐藏'],
+		['Logo', !decoration.enabled ? '已停用' : decoration.logoUrl ? '已配置' : '未配置']
 	];
 
 	return (
@@ -1972,12 +2000,26 @@ export const TableLayoutLab: React.FC = () => {
 									<div className="min-w-0 overflow-x-auto">
 										<TabsContent value="weighted" className="mx-auto mt-0 w-max">
 											<div ref={exportRef} className="shrink-0 bg-background">
-												<TablePreview table={parsedState.table} settings={settings} columnWidths={previewColumnWidths} cellFontScales={result.cellFontScales} caption={decoration.caption} logoUrl={decoration.logoUrl} />
+												<TablePreview
+													table={parsedState.table}
+													settings={settings}
+													columnWidths={previewColumnWidths}
+													cellFontScales={result.cellFontScales}
+													caption={decoration.enabled ? decoration.caption : ''}
+													logoUrl={decoration.enabled ? decoration.logoUrl : ''}
+												/>
 											</div>
 										</TabsContent>
 										<TabsContent value="auto" className="mx-auto mt-0 w-max">
 											<div ref={autoExportRef} className="shrink-0 bg-background">
-												<TablePreview table={parsedState.table} settings={settings} columnWidths={previewBrowserAutoWidths} layout="auto" caption={decoration.caption} logoUrl={decoration.logoUrl} />
+												<TablePreview
+													table={parsedState.table}
+													settings={settings}
+													columnWidths={previewBrowserAutoWidths}
+													layout="auto"
+													caption={decoration.enabled ? decoration.caption : ''}
+													logoUrl={decoration.enabled ? decoration.logoUrl : ''}
+												/>
 											</div>
 										</TabsContent>
 									</div>

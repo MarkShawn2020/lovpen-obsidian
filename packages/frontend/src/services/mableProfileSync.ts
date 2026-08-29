@@ -2,6 +2,7 @@ import {supabase} from '@lovpen/api';
 import type {Json, Tables} from '@lovpen/api';
 
 export interface MableProfileDecoration {
+	enabled?: boolean;
 	caption: string;
 	logoUrl: string;
 }
@@ -18,16 +19,17 @@ export interface MableLayoutProfile {
 const quotePosixShellArgument = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export const createMableProfileApiCurl = (profile: MableLayoutProfile): string => {
+	const decorationEnabled = profile.decoration?.enabled !== false;
 	const payload = JSON.stringify({
 		markdown: '<MARKDOWN_TABLE>',
 		model: profile.model,
-		caption: profile.decoration?.caption ?? '',
+		caption: decorationEnabled ? profile.decoration?.caption ?? '' : '',
 		pixel_ratio: 2
 	}, null, 2);
 	const notes = [
 		'# 设置 MABLE_API_TOKEN，并把 <MARKDOWN_TABLE> 替换为标准 Markdown 表格后执行。'
 	];
-	if (profile.decoration?.logoUrl) {
+	if (decorationEnabled && profile.decoration?.logoUrl) {
 		notes.push('# 当前 Mable API 不接收 Logo；该 Logo 仍保留在云端 Profile 与网页导出中。');
 	}
 	return [
@@ -43,10 +45,13 @@ type MableProfileRow = Tables<'mable_layout_profiles'>;
 
 const parseDecoration = (value: Json): MableProfileDecoration | undefined => {
 	if (!value || Array.isArray(value) || typeof value !== 'object') return undefined;
+	const enabled = value.enabled;
 	const caption = value.caption;
 	const logoUrl = value.logoUrl;
-	return typeof caption === 'string' && typeof logoUrl === 'string'
-		? {caption, logoUrl}
+	return (enabled === undefined || typeof enabled === 'boolean')
+		&& typeof caption === 'string'
+		&& typeof logoUrl === 'string'
+		? {enabled: enabled !== false, caption, logoUrl}
 		: undefined;
 };
 
@@ -80,7 +85,7 @@ export const upsertMableLayoutProfile = async (
 			user_id: userId,
 			name: profile.name.trim(),
 			model: profile.model,
-			decoration: (profile.decoration ?? {caption: '', logoUrl: ''}) as unknown as Json,
+			decoration: (profile.decoration ?? {enabled: true, caption: '', logoUrl: ''}) as unknown as Json,
 			created_at: new Date(profile.createdAt).toISOString(),
 			updated_at: new Date(profile.updatedAt).toISOString()
 		}, {onConflict: 'id'})
