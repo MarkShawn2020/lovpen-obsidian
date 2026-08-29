@@ -56,6 +56,14 @@ import {Slider} from './ui/slider';
 import {Switch} from './ui/switch';
 import {Tabs, TabsContent, TabsList, TabsTrigger} from './ui/tabs';
 import {Textarea} from './ui/textarea';
+import {useAuth} from '../hooks/useAuth';
+import {
+	deleteMableLayoutProfile,
+	listMableLayoutProfiles,
+	mergeMableLayoutProfiles,
+	upsertMableLayoutProfile
+} from '../services/mableProfileSync';
+import type {MableLayoutProfile} from '../services/mableProfileSync';
 import {
 	analyzeTableLayoutTradeoff,
 	DEFAULT_TABLE_LAYOUT_OBJECTIVES,
@@ -220,17 +228,13 @@ const readEncodedTableLayoutModel = (): TableLayoutModelState | null => {
 	return encoded ? decodeTableLayoutModel(encoded) : null;
 };
 
-interface TableLayoutProfile {
-	id: string;
-	name: string;
-	model: string;
-	decoration?: TableDecorationState;
-	createdAt: number;
-	updatedAt: number;
-}
+type TableLayoutProfile = MableLayoutProfile;
 
 const TABLE_LAYOUT_PROFILES_STORAGE_KEY = 'mable.table-layout-profiles.v1';
 const LEGACY_TABLE_LAYOUT_PROFILES_STORAGE_KEY = 'lovpen.table-layout-profiles.v1';
+const TABLE_LAYOUT_PROFILE_USER_STORAGE_PREFIX = 'mable.table-layout-profiles.v2:';
+const TABLE_LAYOUT_PROFILE_SYNC_PREFIX = 'mable.table-layout-profiles.last-sync.v1:';
+const TABLE_LAYOUT_PROFILE_DELETIONS_PREFIX = 'mable.table-layout-profiles.deletions.v1:';
 
 const readTableLayoutProfiles = (): TableLayoutProfile[] => {
 	try {
@@ -258,6 +262,61 @@ const readTableLayoutProfiles = (): TableLayoutProfile[] => {
 	} catch {
 		return [];
 	}
+};
+
+const readStoredProfiles = (storageKey: string): TableLayoutProfile[] => {
+	try {
+		const serialized = window.localStorage.getItem(storageKey);
+		if (!serialized) return [];
+		const profiles = JSON.parse(serialized) as unknown;
+		if (!Array.isArray(profiles)) return [];
+		return profiles.filter((profile): profile is TableLayoutProfile => {
+			if (!profile || typeof profile !== 'object') return false;
+			const value = profile as Partial<TableLayoutProfile>;
+			return typeof value.id === 'string'
+				&& typeof value.name === 'string'
+				&& value.name.trim().length > 0
+				&& typeof value.model === 'string'
+				&& decodeTableLayoutModel(value.model) !== null
+				&& (value.decoration === undefined || (
+					typeof value.decoration.caption === 'string'
+					&& typeof value.decoration.logoUrl === 'string'
+				))
+				&& Number.isFinite(value.createdAt)
+				&& Number.isFinite(value.updatedAt);
+		});
+	} catch {
+		return [];
+	}
+};
+
+const getUserProfileStorageKey = (userId: string): string => `${TABLE_LAYOUT_PROFILE_USER_STORAGE_PREFIX}${userId}`;
+const getProfileSyncStorageKey = (userId: string): string => `${TABLE_LAYOUT_PROFILE_SYNC_PREFIX}${userId}`;
+const getProfileDeletionsStorageKey = (userId: string): string => `${TABLE_LAYOUT_PROFILE_DELETIONS_PREFIX}${userId}`;
+
+const readUserProfiles = (userId: string): TableLayoutProfile[] => {
+	const userProfiles = readStoredProfiles(getUserProfileStorageKey(userId));
+	return userProfiles.length > 0 || window.localStorage.getItem(getUserProfileStorageKey(userId)) !== null
+		? userProfiles
+		: readTableLayoutProfiles();
+};
+
+const readLastProfileSync = (userId: string): number => {
+	const value = Number(window.localStorage.getItem(getProfileSyncStorageKey(userId)));
+	return Number.isFinite(value) && value > 0 ? value : 0;
+};
+
+const readProfileDeletions = (userId: string): string[] => {
+	try {
+		const value = JSON.parse(window.localStorage.getItem(getProfileDeletionsStorageKey(userId)) ?? '[]') as unknown;
+		return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+	} catch {
+		return [];
+	}
+};
+
+const writeProfileDeletions = (userId: string, ids: string[]): void => {
+	window.localStorage.setItem(getProfileDeletionsStorageKey(userId), JSON.stringify([...new Set(ids)]));
 };
 
 const readTableLayoutModel = (): TableLayoutModelState | null => {
@@ -883,12 +942,18 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 	decoration,
 	onApplyModel
 }) => {
+	const {user, isLoading: authLoading} = useAuth();
 	const [profiles, setProfiles] = useState(readTableLayoutProfiles);
 	const [selectedProfileId, setSelectedProfileId] = useState('');
 	const [dialogMode, setDialogMode] = useState<'create' | 'rename' | null>(null);
 	const [profileName, setProfileName] = useState('');
 	const [profileNameError, setProfileNameError] = useState<string | null>(null);
 	const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+	const [syncState, setSyncState] = useState<'local' | 'syncing' | 'synced' | 'error'>('local');
+	const [syncError, setSyncError] = useState<string | null>(null);
+	const profilesRef = useRef(profiles);
+	const syncInFlightRef = useRef(false);
+	const profileOwnerRef = useRef<string | null>(null);
 	const selectedProfile = profiles.find((profile) => profile.id === selectedProfileId) ?? null;
 	const profileIsDirty = Boolean(selectedProfile && (
 		selectedProfile.model !== currentModel
@@ -897,12 +962,105 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 	));
 
 	useEffect(() => {
-		window.localStorage.setItem(TABLE_LAYOUT_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
-	}, [profiles]);
+		profilesRef.current = profiles;
+		if (authLoading) return;
+		const owner = user?.id ?? 'guest';
+		if (profileOwnerRef.current !== owner) return;
+		const storageKey = user ? getUserProfileStorageKey(user.id) : TABLE_LAYOUT_PROFILES_STORAGE_KEY;
+		window.localStorage.setItem(storageKey, JSON.stringify(profiles));
+	}, [authLoading, profiles, user]);
+
+	const syncProfilesFromCloud = useCallback(async () => {
+		if (!user || syncInFlightRef.current) return;
+		syncInFlightRef.current = true;
+		setSyncState('syncing');
+		setSyncError(null);
+		try {
+			const pendingDeletions = readProfileDeletions(user.id);
+			await Promise.all(pendingDeletions.map((profileId) => deleteMableLayoutProfile(user.id, profileId)));
+			const remoteProfiles = await listMableLayoutProfiles(user.id);
+			const merged = mergeMableLayoutProfiles(profilesRef.current, remoteProfiles, readLastProfileSync(user.id));
+			const uploaded = await Promise.all(merged.toUpsert.map((profile) => upsertMableLayoutProfile(user.id, profile)));
+			const uploadedById = new Map(uploaded.map((profile) => [profile.id, profile]));
+			const finalProfiles = merged.profiles
+				.map((profile) => uploadedById.get(profile.id) ?? profile)
+				.sort((a, b) => b.updatedAt - a.updatedAt);
+			profilesRef.current = finalProfiles;
+			setProfiles(finalProfiles);
+			writeProfileDeletions(user.id, []);
+			window.localStorage.setItem(getProfileSyncStorageKey(user.id), String(Date.now()));
+			setSyncState('synced');
+		} catch (error) {
+			setSyncState('error');
+			setSyncError(error instanceof Error ? error.message : '云同步失败');
+		} finally {
+			syncInFlightRef.current = false;
+		}
+	}, [user]);
+
+	useEffect(() => {
+		if (authLoading) return;
+		if (!user) {
+			const localProfiles = readTableLayoutProfiles();
+			profileOwnerRef.current = 'guest';
+			profilesRef.current = localProfiles;
+			setProfiles(localProfiles);
+			setSelectedProfileId('');
+			window.localStorage.setItem(TABLE_LAYOUT_PROFILES_STORAGE_KEY, JSON.stringify(localProfiles));
+			setSyncState('local');
+			setSyncError(null);
+			return;
+		}
+
+		const cachedProfiles = readUserProfiles(user.id);
+		profileOwnerRef.current = user.id;
+		profilesRef.current = cachedProfiles;
+		setProfiles(cachedProfiles);
+		setSelectedProfileId('');
+		window.localStorage.setItem(getUserProfileStorageKey(user.id), JSON.stringify(cachedProfiles));
+		void syncProfilesFromCloud();
+	}, [authLoading, syncProfilesFromCloud, user]);
+
+	useEffect(() => {
+		if (!user) return;
+		const handleFocus = () => void syncProfilesFromCloud();
+		window.addEventListener('focus', handleFocus);
+		return () => window.removeEventListener('focus', handleFocus);
+	}, [syncProfilesFromCloud, user]);
+
+	const syncProfileChange = useCallback(async (profile: TableLayoutProfile) => {
+		if (!user) return;
+		setSyncState('syncing');
+		setSyncError(null);
+		try {
+			const synced = await upsertMableLayoutProfile(user.id, profile);
+			setProfiles((current) => current.map((candidate) => candidate.id === profile.id ? synced : candidate));
+			window.localStorage.setItem(getProfileSyncStorageKey(user.id), String(Date.now()));
+			setSyncState('synced');
+		} catch (error) {
+			setSyncState('error');
+			setSyncError(error instanceof Error ? error.message : '云同步失败');
+		}
+	}, [user]);
 
 	useEffect(() => {
 		if (selectedProfileId) return;
 		const requestedProfileName = new URLSearchParams(window.location.search).get(TABLE_LAYOUT_PROFILE_PARAM);
+		const requestedProfile = requestedProfileName
+			? profiles.find((profile) => profile.name === requestedProfileName)
+			: null;
+		if (requestedProfile) {
+			const requestedModel = decodeTableLayoutModel(requestedProfile.model);
+			if (requestedModel) {
+				setSelectedProfileId(requestedProfile.id);
+				if (
+					requestedProfile.model !== currentModel
+					|| !requestedProfile.decoration
+					|| encodeTableDecorationModel(requestedProfile.decoration) !== currentDecorationModel
+				) onApplyModel(requestedModel, requestedProfile.decoration);
+				return;
+			}
+		}
 		const matchingProfile = profiles.find((profile) =>
 			profile.name === requestedProfileName
 			&& profile.model === currentModel
@@ -914,7 +1072,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 			&& encodeTableDecorationModel(profile.decoration) === currentDecorationModel
 		);
 		if (matchingProfile) setSelectedProfileId(matchingProfile.id);
-	}, [currentDecorationModel, currentModel, profiles, selectedProfileId]);
+	}, [currentDecorationModel, currentModel, onApplyModel, profiles, selectedProfileId]);
 
 	useEffect(() => {
 		const profileName = selectedProfile && !profileIsDirty ? selectedProfile.name : null;
@@ -956,9 +1114,11 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 		}
 		const now = Date.now();
 		if (dialogMode === 'rename' && selectedProfile) {
+			const renamedProfile = {...selectedProfile, name, updatedAt: now};
 			setProfiles((current) => current.map((profile) =>
-				profile.id === selectedProfile.id ? {...profile, name, updatedAt: now} : profile
+				profile.id === selectedProfile.id ? renamedProfile : profile
 			));
+			void syncProfileChange(renamedProfile);
 		} else {
 			const profile: TableLayoutProfile = {
 				id: crypto.randomUUID(),
@@ -970,6 +1130,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 			};
 			setProfiles((current) => [...current, profile]);
 			setSelectedProfileId(profile.id);
+			void syncProfileChange(profile);
 		}
 		setDialogMode(null);
 	};
@@ -979,11 +1140,13 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 			openProfileDialog('create');
 			return;
 		}
+		const updatedProfile = {...selectedProfile, model: currentModel, decoration, updatedAt: Date.now()};
 		setProfiles((current) => current.map((profile) =>
 			profile.id === selectedProfile.id
-				? {...profile, model: currentModel, decoration, updatedAt: Date.now()}
+				? updatedProfile
 				: profile
 		));
+		void syncProfileChange(updatedProfile);
 	};
 
 	const handleSelectProfile = (profileId: string) => {
@@ -997,9 +1160,24 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 
 	const handleDeleteProfile = () => {
 		if (!selectedProfile) return;
+		const profileId = selectedProfile.id;
 		setProfiles((current) => current.filter((profile) => profile.id !== selectedProfile.id));
 		setSelectedProfileId('');
 		setDeleteDialogOpen(false);
+		if (!user) return;
+		writeProfileDeletions(user.id, [...readProfileDeletions(user.id), profileId]);
+		setSyncState('syncing');
+		setSyncError(null);
+		void deleteMableLayoutProfile(user.id, profileId)
+			.then(() => {
+				writeProfileDeletions(user.id, readProfileDeletions(user.id).filter((id) => id !== profileId));
+				window.localStorage.setItem(getProfileSyncStorageKey(user.id), String(Date.now()));
+				setSyncState('synced');
+			})
+			.catch((error: unknown) => {
+				setSyncState('error');
+				setSyncError(error instanceof Error ? error.message : '云同步失败');
+			});
 	};
 
 	const objectiveLabel = objectives.height.enabled && objectives.density.enabled
@@ -1036,7 +1214,32 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 							{selectedProfile && !profileIsDirty ? `profile=${selectedProfile.name} · ` : ''}m={currentModel} · d={currentDecorationModel}
 						</p>
 					</div>
-					<span className="text-[11px] text-muted-foreground">{profiles.length} 个 Profile</span>
+					<div className="text-right text-[11px] text-muted-foreground">
+						<p>{profiles.length} 个 Profile</p>
+						{authLoading ? (
+							<p>正在检查账号</p>
+						) : user ? (
+							syncState === 'error' ? (
+								<button
+									type="button"
+									className="text-destructive underline-offset-2 hover:underline"
+									title={syncError ?? undefined}
+									onClick={() => void syncProfilesFromCloud()}
+								>
+									同步失败，重试
+								</button>
+							) : (
+								<p>{syncState === 'syncing' ? '正在同步' : syncState === 'local' ? '等待同步' : '云端已同步'}</p>
+							)
+						) : (
+							<a
+								className="text-primary underline-offset-2 hover:underline"
+								href={`/auth?redirect=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`}
+							>
+								登录后云同步
+							</a>
+						)}
+					</div>
 				</div>
 
 				<div className="flex items-center gap-2">
@@ -1089,7 +1292,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 						<DialogHeader>
 							<DialogTitle>{dialogMode === 'rename' ? '重命名 Profile' : '保存为新 Profile'}</DialogTitle>
 							<DialogDescription>
-								Profile 保存排版参数、优化目标、Caption 与 Logo，不包含 Markdown 表格内容。
+								Profile 保存排版参数、优化目标、Caption 与 Logo；登录后自动云同步，不包含 Markdown 表格内容。
 							</DialogDescription>
 						</DialogHeader>
 						<div className="space-y-2">
@@ -1120,7 +1323,7 @@ const TableLayoutProfileManager: React.FC<TableLayoutProfileManagerProps> = ({
 					<AlertDialogHeader>
 						<AlertDialogTitle>删除“{selectedProfile?.name}”？</AlertDialogTitle>
 						<AlertDialogDescription>
-							Profile 将从本机移除，当前页面参数不会改变。
+							Profile 将从{user ? '本机与云端' : '本机'}移除，当前页面参数不会改变。
 						</AlertDialogDescription>
 					</AlertDialogHeader>
 					<AlertDialogFooter>

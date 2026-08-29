@@ -2,7 +2,7 @@
 name: lovpen
 description: Render Markdown with Lovpen themes or produce the same inline HTML used by Lovpen's WeChat copy action. Use when an agent needs verified standalone or WeChat-ready article HTML, or needs to inspect Lovpen's built-in themes, highlights, templates, and template kits.
 metadata:
-  version: "0.27.0"
+  version: "0.27.1"
 ---
 
 # Lovpen
