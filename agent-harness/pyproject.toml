@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lovpen-cli"
-version = "0.27.1"
+version = "0.27.2"
 description = "Render Lovpen Markdown as standalone or browser-derived WeChat HTML and inspect its publishing resources."
 readme = "README.md"
 requires-python = ">=3.9"
