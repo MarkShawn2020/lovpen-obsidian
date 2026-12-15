@@ -1,3 +1,4 @@
+import {contentBlockExtension} from "../../shared/src/content-blocks";
 import {Marked} from "marked";
 import {App, Vault} from "obsidian";
 import {NMPSettings} from "../settings";
@@ -98,7 +99,10 @@ export class MarkedParser {
 	}
 
 	async buildMarked() {
-		this.marked = new Marked();
+		this.marked = new Marked(contentBlockExtension(path => {
+			const file = this.app.metadataCache.getFirstLinkpathDest(path, this.app.workspace.getActiveFile()?.path || '');
+			return file ? this.vault.getResourcePath(file) : path;
+		}));
 		this.marked.use(markedOptions);
 
 		// 只对启用的扩展应用marked扩展

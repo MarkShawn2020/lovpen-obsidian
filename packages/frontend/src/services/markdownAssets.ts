@@ -1,3 +1,4 @@
+import {mapBlockPaths} from '@lovpen/shared';
 import type {PersistentFile} from '../types';
 
 export type MarkdownAssetKind = 'markdown-image' | 'wiki-embed' | 'html-media';
@@ -66,6 +67,10 @@ export const extractMarkdownAssetReferences = (markdown: string): MarkdownAssetR
 		references.set(trimmed, {source: trimmed, kind});
 	};
 
+	mapBlockPaths(markdown, source => {
+		addReference(source, 'html-media');
+		return source;
+	});
 	for (const match of markdown.matchAll(MARKDOWN_IMAGE_PATTERN)) {
 		addReference(match[2] || match[3] || '', 'markdown-image');
 	}
@@ -159,7 +164,11 @@ export const materializeMarkdownAssetUrls = (
 	urls: Record<string, string>
 ): string => {
 	const bySource = new Map(assets.map((asset) => [asset.source, asset]));
-	let result = markdown.replace(MARKDOWN_IMAGE_PATTERN, (full, alt, angleSource, plainSource) => {
+	const withBlocks = mapBlockPaths(markdown, source => {
+		const asset = bySource.get(source);
+		return asset && urls[asset.file.id] || source;
+	});
+	let result = withBlocks.replace(MARKDOWN_IMAGE_PATTERN, (full, alt, angleSource, plainSource) => {
 		const source = String(angleSource || plainSource || '').trim();
 		const asset = bySource.get(source);
 		if (!asset) return full;

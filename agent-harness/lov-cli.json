@@ -141,6 +141,15 @@
           "repeatable": false
         },
         {
+          "name": "prepare-media",
+          "kind": "flag",
+          "flags": ["--prepare-media"],
+          "backend_flag": "--prepare-media",
+          "required": false,
+          "repeatable": false,
+          "description": "Prepare local content block GIFs, video and audio with FFmpeg, including a platform asset manifest."
+        },
+        {
           "name": "dry-run",
           "kind": "flag",
           "flags": [

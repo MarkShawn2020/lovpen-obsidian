@@ -510,7 +510,7 @@ export const applyImageManagement = (html: string, options?: ImageManagementOpti
 	const article = (container.querySelector('#article-section') || container.querySelector('.lovpen') || container) as HTMLElement;
 
 	Array.from(article.querySelectorAll<HTMLImageElement>('img')).forEach((image) => {
-		if (image.closest('[data-lovpen-cover="true"], .lovpen-toc, .footnotes, section.footnotes')) return;
+		if (image.closest('[data-lp-block], [data-lovpen-cover="true"], .lovpen-toc, .footnotes, section.footnotes')) return;
 
 		const captionText = getImageCaptionText(image);
 		if (!captionText) return;
@@ -555,6 +555,7 @@ export const applyLinkFootnotes = (html: string, options?: LinkFootnotesOptions)
 	const footnoteTexts = new Map<number, Set<string>>();
 
 	Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).forEach((link) => {
+		if (link.closest('[data-lp-block]')) return;
 		if (!shouldConvertLink(link, linkFootnotesOptions)) {
 			if (isFootnoteLink(link)) {
 				if (link.parentElement?.tagName === 'SUP') {

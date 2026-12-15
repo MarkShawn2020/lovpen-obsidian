@@ -4,5 +4,8 @@ export * from './src/api-types';
 export * from './src/screenshot-utils';
 export * from './src/article-transforms';
 export * from './src/markdown';
+export * from './src/content-blocks';
+export * from './src/content-views';
+export * from './src/content-runtime';
 export * from './src/wechat-clipboard';
 export * from './src/render-css';

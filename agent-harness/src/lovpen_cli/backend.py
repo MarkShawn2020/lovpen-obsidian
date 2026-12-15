@@ -399,6 +399,9 @@ def _render(
         root,
         {
             "command": "render",
+            "input": str(input_path),
+            "output": str(output_path),
+            "prepare_media": bool(values.get("prepare_media") and not values.get("dry_run")),
             "markdown": markdown,
             "format": output_format,
             "template_kit": str(values.get("template_kit") or ""),
