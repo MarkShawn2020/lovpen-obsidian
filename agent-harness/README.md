@@ -29,7 +29,7 @@ only when the executable is outside the standard application or `PATH` locations
 
 ## Content blocks
 
-Use [content blocks](../docs/content-blocks.md) with `lovpen-cli --json render article.md -o index.html --prepare-media`. Local asset generation requires FFmpeg and ffprobe. Keep the output HTML together with its generated media directory. WeChat still requires native media insertion.
+Use [content blocks](../docs/content-blocks.md) with `lovpen-cli --json render article.md -o index.html --prepare-media`. Each comparison yields one asset per target in `media.json`. The interactive view keeps the original controls. Local preparation requires FFmpeg with libx264, libmp3lame and drawtext, plus ffprobe. Keep the output HTML together with its generated media directory. Insert one native WeChat player per audio or video comparison.
 
 ## Agent usage
 

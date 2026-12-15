@@ -27,17 +27,17 @@ const film = (src: string, stem: 'dawn' | 'dusk', indent = '') =>
 export const blockCatalog: BlockSample[] = [
 	{
 		name: '图片对比', icon: PanelsLeftRight, group: '图片', kind: 'compare',
-		description: '拖动分界线，比较两张图的细节。',
+		description: '拖动分界线对比。公众号用滑动动图，小红书用竖版拼图。',
 		body: sources => 'mode: slider\n' + pictures(sources)
 	},
 	{
 		name: '叠图对比', icon: Layers2, group: '图片', kind: 'compare',
-		description: '调整上层图片的透明度，查看重合与偏移。',
+		description: '调节透明度对比。公众号用渐变动图，小红书用竖版拼图。',
 		body: sources => 'mode: opacity\n' + pictures(sources)
 	},
 	{
 		name: '音频对比', icon: AudioLines, group: '音视频', kind: 'audio-compare',
-		description: '单独播放每段录音，或按文中顺序连续试听。',
+		description: '分段试听。公众号合成一段音频，小红书合成一条波形视频。',
 		body: ([first, second]) => `- title: ${label(first, '纯音')}
   src: ${first || sample('pure.mp3')}
 - title: ${label(second, '加入泛音')}
@@ -45,7 +45,7 @@ export const blockCatalog: BlockSample[] = [
 	},
 	{
 		name: '视频对比', icon: GalleryHorizontalEnd, group: '音视频', kind: 'video-compare',
-		description: '同步播放两段静音视频，拖动进度条对照同一时刻。',
+		description: '两段画面静音同步播放。公众号和小红书共用一条上下分屏视频。',
 		body: ([first, second]) => `- title: ${label(first, '清晨')}
   ${film(first, 'dawn', '  ')}
 - title: ${label(second, '黄昏')}

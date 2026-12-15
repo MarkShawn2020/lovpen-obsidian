@@ -4,6 +4,7 @@ import {domToPng} from 'modern-screenshot';
 import {LOVPEN_WECHAT_COPY_ROOT_SELECTOR, applyCodeBlockScale, extractWechatClipboardHTML, findScreenshotElement, isPreviewRenderPluginEnabled, normalizePreviewRenderPlugins} from '@lovpen/shared';
 import type {Template} from '@lovpen/shared';
 import {BlockLibrary} from './BlockLibrary';
+import {prepareForCopy} from '../services/platformMedia';
 import {LovpenReactBridge} from './LovpenReactBridge';
 import {AvatarPreview} from './ui/AvatarPreview';
 import {LovpenLogo} from './ui/LovpenLogo';
@@ -2719,6 +2720,12 @@ export const StandaloneApp: React.FC = () => {
 		if (mode === 'image' || (mode === 'xiaohongshu' && document.querySelector('[data-lp-block]'))) {
 			if (mode === 'xiaohongshu') {
 				document.querySelector<HTMLButtonElement>('.lp-platform [data-platform="xiaohongshu"]')?.click();
+				try {
+					await prepareForCopy(document.documentElement, 'xiaohongshu');
+				} catch {
+					new webAdapter.Notice('素材未合成，未复制。请查看小红书预览。');
+					return;
+				}
 			}
 			const result = findScreenshotElement(document);
 			if (!result) {
@@ -2731,7 +2738,7 @@ export const StandaloneApp: React.FC = () => {
 				: null;
 			const dataUrl = await domToPng(result.element, {
 				quality: 1, scale: 2,
-				filter: node => !(node instanceof Element && node.matches('.lp-chooser,[data-card],[data-lp-view] a[download]'))
+				filter: node => !(node instanceof Element && node.matches('.lp-chooser,.lp-output [data-lp-review],[data-lp-view] a[download]'))
 			}).finally(() => codeBlockScale?.restore());
 			const blob = await (await fetch(dataUrl)).blob();
 			await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
@@ -2748,8 +2755,16 @@ export const StandaloneApp: React.FC = () => {
 			return;
 		}
 
+		if (mode === 'wechat') {
+			try {
+				await prepareForCopy(copyElement, 'wechat');
+			} catch {
+				new webAdapter.Notice('动图未合成，未复制。请查看公众号预览。');
+				return;
+			}
+		}
 		if (mode === 'wechat' && copyElement.querySelector('[data-lp-media]')) {
-			new webAdapter.Notice('复制后请按标题插入原生音视频。可用 --prepare-media 生成素材清单。');
+			new webAdapter.Notice('复制后请按标题插入原生播放器。每组对比只需一个，合成文件可在公众号预览中下载。');
 		}
 		const portableHtml = () => {
 			const clone = copyElement.cloneNode(true) as HTMLElement;

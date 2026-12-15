@@ -11,8 +11,8 @@ export type Clip = {
 };
 export type ContentBlock =
 	| {kind: 'prompt'; text: string}
-	| {kind: 'compare'; mode: 'opacity' | 'slider'; before: string; after: string; beforeLabel: string; afterLabel: string; gif?: string; card?: string[]}
-	| {kind: 'audio-compare' | 'video-compare' | 'media-clip'; items: Clip[]; url?: string; montage?: string; audio: boolean};
+	| {kind: 'compare'; mode: 'opacity' | 'slider'; before: string; after: string; beforeLabel: string; afterLabel: string; gif?: string; card?: string; staticPreview?: boolean}
+	| {kind: 'audio-compare' | 'video-compare' | 'media-clip'; items: Clip[]; url?: string; montage?: string; combinedAudio?: string; audio: boolean};
 
 const directive = /^ {0,3}:::(compare|audio-compare|video-compare|media-clip|prompt)[ \t]*\n([\s\S]*?)^ {0,3}:::[ \t]*(?:\n|$)/m;
 const assetKeys = ['before', 'after', 'gif', 'src', 'poster', 'montage'];

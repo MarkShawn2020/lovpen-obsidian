@@ -10,8 +10,8 @@ const local = ['-protocol_whitelist','file','-format_whitelist',
   'image2,image2pipe,jpeg_pipe,png_pipe,webp_pipe,gif,mov,mp3,wav,ogg,flac,matroska,aac'];
 const video = ['-c:v','libx264','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart'];
 const input = file => [...local,'-i',file];
-const encode = async (args, output) => {
-  await run('ffmpeg',['-nostdin','-hide_banner','-v','error','-n',...args,output],{timeout:90000});
+const encode = async (args, output, cwd) => {
+  await run('ffmpeg',['-nostdin','-hide_banner','-v','error','-n',...args,output],{timeout:90000,cwd});
   if (!(await fs.stat(output)).size) throw new Error('Empty media export');
 };
 const probe = async file => JSON.parse((await run('ffprobe',
@@ -24,6 +24,8 @@ export async function prepareBlocks(blocks, request) {
   const manifest = [];
   const relative = file => path.basename(dir)+'/'+path.basename(file);
   const resolve = async src => {
+    const builtin = /^https:\/\/pen\.lovstudio\.ai\/component-samples\/((?:dawn|dusk)\.(?:webp|mp4)|(?:pure|harmonics)\.mp3)$/.exec(src);
+    if (builtin) return path.join(request.project_root,'packages/frontend/public/component-samples',builtin[1]);
     if (path.isAbsolute(src) || /^[a-z][a-z+.-]*:/i.test(src)) throw new Error('Expected a relative media path: '+src);
     const file = await fs.realpath(path.resolve(root,src));
     if (!file.startsWith(root+path.sep) || !(await fs.stat(file)).isFile() ||
@@ -52,29 +54,36 @@ export async function prepareBlocks(blocks, request) {
         const [a,z] = await Promise.all([copy(b.before,'before'),copy(b.after,'after')]);
         b.before = relative(a);
         b.after = relative(z);
-        // file:// images taint a canvas. Embed only the two card inputs for offline PNG export.
+        const title = b.beforeLabel+' / '+b.afterLabel;
         if (request.format !== 'wechat') {
-          b.card = await Promise.all([a,z].map(async file => {
-            const {stdout} = await run('ffmpeg',['-nostdin','-v','error',...input(file),
-              '-frames:v','1','-vf','scale=1080:1080:force_original_aspect_ratio=decrease',
-              '-c:v','mjpeg','-q:v','2','-f','image2pipe','pipe:1'],{encoding:'buffer', maxBuffer:8388608});
-            return 'data:image/jpeg;base64,'+stdout.toString('base64');
-          }));
+          const card = dest('card.png');
+          // Pass labels as UTF-8 files, never interpolate the author's text into a filter graph.
+          const labels = [dest('first.txt'),dest('last.txt')];
+          await Promise.all(labels.map((file,i)=>fs.writeFile(file,i?b.afterLabel:b.beforeLabel)));
+          const font = process.platform==='darwin' ? 'PingFang SC' : process.platform==='win32' ? 'Microsoft YaHei' : 'Noto Sans CJK SC';
+          const panes = labels.map((file,i)=>
+            `[${i}:v]scale=1000:576:force_original_aspect_ratio=decrease,setsar=1,format=rgb24,`+
+            'pad=1080:720:(ow-iw)/2:116+(576-ih)/2:color=0xfbf7ef,'+
+            `drawtext=font='${font}':textfile=${path.basename(file)}:expansion=none:fontsize=38:fontcolor=0x362a21:x=40:y=38[p${i}]`);
+          await encode([...input(a),...input(z),'-filter_complex',panes.join(';')+';[p0][p1]vstack[out]',
+            '-map','[out]','-frames:v','1'],card,dir);
+          await Promise.all(labels.map(file=>fs.unlink(file)));
+          b.card = relative(card);
+          await save('xiaohongshu','image',title,card);
         }
         const gif = b.gif ? await copy(b.gif,'compare') : dest('compare.gif');
         if (!b.gif) {
-          const still = file => ['-loop','1','-framerate','12','-t','2.5',...input(file)];
           const frame = (await probe(a)).streams.find(s=>s.codec_type==='video');
           if (!frame?.width || !frame.height) throw new Error('Expected two still images');
           const height = Math.max(2,Math.min(1440,2*Math.round(360*frame.height/frame.width)));
-          const dimensions = `scale=720:${height}:force_original_aspect_ratio=decrease,pad=720:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p`;
+          const dimensions = `loop=loop=31:size=1:start=0,setpts=N/(12*TB),fps=12,scale=720:${height}:force_original_aspect_ratio=decrease,pad=720:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p`;
           const blend = b.mode === 'slider' ? 'wipeleft' : 'fade';
-          await encode([...still(a),...still(z),'-filter_complex',
-            `[0:v]${dimensions}[a];[1:v]${dimensions}[b];[a][b]xfade=transition=${blend}:duration=1:offset=1.5,split[x][y];[y]palettegen[p];[x][p]paletteuse=dither=bayer:diff_mode=rectangle[out]`,
+          await encode([...input(a),...input(z),'-filter_complex',
+            `[0:v]${dimensions}[a];[1:v]${dimensions}[b];[a][b]xfade=transition=${blend}:duration=1:offset=1,split[x][y];[y]palettegen[p];[x][p]paletteuse=dither=bayer:diff_mode=rectangle[out]`,
             '-map','[out]','-loop','0'],gif);
         }
         b.gif = relative(gif);
-        await save('wechat','image',b.beforeLabel+' / '+b.afterLabel,gif);
+        await save('wechat','image',title,gif);
         continue;
       }
 
@@ -108,11 +117,22 @@ export async function prepareBlocks(blocks, request) {
           await encode(['-ss',String((end-start)/2),...input(clip),'-frames:v','1','-q:v','2'],poster);
           c.poster = relative(poster);
         }
-        if (b.kind !== 'video-compare') await save('wechat',b.audio?'audio':'video',c.title,clip);
+        if (b.kind === 'media-clip') await save('wechat',b.audio?'audio':'video',c.title,clip);
       }
       if (b.kind === 'media-clip' && !b.audio) {
         await save('xiaohongshu','video',b.items[0].title,clips[0]);
         continue;
+      }
+      const title = b.items.map(c=>c.title).join(' / ');
+      const audio = clips.map((_,i)=>`[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a${i}]`);
+      const labels = clips.map((_,i)=>`[a${i}]`).join('');
+      const concat = audio.join(';')+`;${labels}concat=n=${clips.length}:v=0:a=1`;
+      if (b.kind === 'audio-compare') {
+        const combined = dest('combined.mp3');
+        await encode([...clips.flatMap(input),'-filter_complex',concat+'[out]',
+          '-map','[out]','-c:a','libmp3lame','-b:a','192k'],combined);
+        b.combinedAudio = relative(combined);
+        await save('wechat','audio',title,combined);
       }
       const montage = b.montage ? await copy(b.montage,'montage') : dest('montage.mp4');
       if (!b.montage && b.kind === 'video-compare') {
@@ -120,14 +140,11 @@ export async function prepareBlocks(blocks, request) {
         await encode([...clips.flatMap(input),'-filter_complex',
           `[0:v]${fit}[a];[1:v]${fit}[b];[a][b]vstack=shortest=1[out]`,'-map','[out]','-an',...video],montage);
       } else if (!b.montage) {
-        const audio = clips.map((_,i)=>`[${i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a${i}]`);
-        const labels = clips.map((_,i)=>`[a${i}]`).join('');
-        const graph = audio.join(';')+`;${labels}concat=n=${clips.length}:v=0:a=1,asplit[sound][waves];`+
+        const graph = concat+',asplit[sound][waves];'+
           '[waves]showwaves=s=1080x720:mode=line:colors=0xc39260:r=25,format=yuv420p[out]';
         await encode([...clips.flatMap(input),'-filter_complex',graph,'-map','[out]','-map','[sound]',...video,'-c:a','aac'],montage);
       }
       b.montage = relative(montage);
-      const title = b.items.map(c=>c.title).join(' / ');
       if (b.kind === 'video-compare') await save('wechat','video',title,montage);
       await save('xiaohongshu','video',title,montage);
     }

@@ -1,4 +1,5 @@
-import {blockToolbar, contentBlockCSS, mountContentBlocks} from '@lovpen/shared';
+import {blockToolbar, contentBlockCSS} from '@lovpen/shared';
+import {mountPlatformBlocks} from '../services/platformMedia';
 import React, { useRef, useEffect, memo } from 'react';
 import { domToPng } from 'modern-screenshot';
 import { domUpdater } from '../utils/domUpdater';
@@ -872,7 +873,7 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
       const hasBlocks = Boolean(host.querySelector('[data-lp-block]'));
       const toolbar = host.querySelector<HTMLElement>('.lp-chooser')!;
       toolbar.hidden = !hasBlocks;
-      if (hasBlocks) cleanup = mountContentBlocks(host);
+      if (hasBlocks) cleanup = mountPlatformBlocks(host);
     };
     refresh();
     const unsubscribe = domUpdater.onUpdate(refresh);
