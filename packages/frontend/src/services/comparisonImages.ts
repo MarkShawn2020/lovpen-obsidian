@@ -71,7 +71,7 @@ export async function comparisonImage(root: HTMLElement, format: string, signal:
 	const images: ImageBitmap[] = [];
 	try {
 		for (const image of sources) {
-			const response = await fetch(image.src,{signal,credentials:'omit'});
+			const response = await fetch(image.src,{signal,credentials:'same-origin'});
 			if (!response.ok) throw Error('图片读取失败');
 			images.push(await createImageBitmap(await response.blob()));
 		}

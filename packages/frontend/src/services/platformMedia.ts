@@ -66,7 +66,8 @@ export function mountPlatformBlocks(root: HTMLElement) {
 				download.hidden = false;
 				status.textContent = '';
 			} catch(error) {
-				if (!signal.aborted) status.textContent = '合成失败，请检查素材与浏览器格式支持，或使用本地备料。';
+				const reason = error instanceof Error ? error.name : 'Error';
+				if (!signal.aborted) status.textContent = '合成失败（'+reason+'），请检查素材与浏览器格式支持，或使用本地备料。';
 				throw error;
 			}
 		};

@@ -114,7 +114,7 @@ export const contentBlockCSS = `
 .lp-output [role=status]{display:block;color:#72695d}
 .lp-output [role=status]:empty{display:none}
 .lp-output a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
-.lp-output img{display:block;margin:auto}
+.lp-output img{display:block;width:100%;height:auto;margin:auto}
 .lp-output video{max-height:65vh;object-fit:contain}
 .lp-status{display:block;color:#a33822;font-size:14px}
 [data-lp-block=prompt] [data-lp-view=web]{background:#9575430b;padding:4px 18px 18px;border-left:3px solid #b39a73}

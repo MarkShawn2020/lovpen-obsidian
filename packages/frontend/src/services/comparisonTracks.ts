@@ -3,7 +3,7 @@ type Progress = (fraction: number) => void;
 const sampleRate = 44100;
 
 async function readTrack(track: HTMLMediaElement, signal: AbortSignal): Promise<Segment> {
-	const response = await fetch(track.src,{signal,credentials:'omit'});
+	const response = await fetch(track.src,{signal,credentials:'same-origin'});
 	if (!response.ok) throw Error('素材读取失败');
 	return {
 		blob: await response.blob(),
