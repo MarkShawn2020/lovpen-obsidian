@@ -1,6 +1,7 @@
 import React, {useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {ArrowDownToLine, Check, Code2, Copy, Eye, Search, X} from 'lucide-react';
-import {blockToolbar, contentBlockCSS, mountContentBlocks, renderContentBlock, type ContentBlock} from '@lovpen/shared';
+import {blockToolbar, contentBlockCSS, renderContentBlock, type ContentBlock} from '@lovpen/shared';
+import {mountPlatformBlocks} from '../services/platformMedia';
 import {Dialog, DialogContent, DialogDescription, DialogTitle} from './ui/dialog';
 import {availableSources, blockCatalog, makeSample} from './blockCatalog';
 import './BlockLibrary.css';
@@ -20,7 +21,7 @@ function ComponentDemo({block, platform}: {block: ContentBlock; platform: React.
 		for (const tab of host.querySelectorAll<HTMLButtonElement>('[data-platform]')) {
 			tab.setAttribute('aria-pressed', String(tab.dataset.platform === platform.current));
 		}
-		return mountContentBlocks(host);
+		return mountPlatformBlocks(host);
 	}, [markup, platform]);
 	return <div ref={root} className="lp-library-demo" dangerouslySetInnerHTML={markup}
 		onClick={e => {

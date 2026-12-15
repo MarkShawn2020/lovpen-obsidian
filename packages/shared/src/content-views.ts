@@ -25,6 +25,21 @@ const media = (c: Clip, audio: boolean, sync = false) => {
 	return `<${tag} ${sync ? 'muted' : 'controls'} playsinline preload="metadata" src="${esc(c.src)}"${poster} aria-label="${esc(c.title)}" data-start="${c.start ?? 0}" data-end="${c.end ?? ''}"></${tag}>`;
 };
 
+// Prepared exports point at the final file. The editor fills the same slot from local sources.
+function composite(format: 'gif'|'png'|'mp3'|'mp4'|'wave', title: string, file?: string) {
+	const ext = format === 'wave' ? 'mp4' : format;
+	const label = {gif:'对比动图', png:'对比图', mp3:'合并音频', mp4:'分屏视频', wave:'波形视频'}[format];
+	const tag = ext === 'mp4' ? 'video' : ext === 'mp3' ? 'audio' : 'img';
+	const src = file ? `src="${esc(file)}"` : 'hidden';
+	const player = tag === 'img'
+		? `<img ${src} alt="${esc(title)}" style="width:100%;height:auto">`
+		: `<${tag} ${src} controls playsinline preload="metadata" aria-label="${esc(title)}"></${tag}>`;
+	const status = file ? '' : '<span role="status">请用 --prepare-media 合成素材</span>';
+	const link = file ? `href="${esc(file)}"` : 'hidden';
+	return `<div class="lp-output"${file ? '' : ` data-lp-compose="${format}"`}>${player}` +
+		`<div data-lp-review>${status}<a ${link} download="${label}.${ext}">下载${label}</a></div></div>`;
+}
+
 export function renderContentBlock(block: ContentBlock): string {
 	let web: string, wechat: string, cards: string, paper: string;
 	if (block.kind === 'compare') {
@@ -33,12 +48,10 @@ export function renderContentBlock(block: ContentBlock): string {
 		web = `<div class="lp-pair" data-mode="${block.mode}">${first}<div class="lp-top">${last}</div>
 			<input type="range" min="0" max="100" value="50" aria-label="对比两张图片"></div>
 			<div class="lp-legend"><span>${esc(block.beforeLabel)}</span><span>${esc(block.afterLabel)}</span></div>`;
-		cards = first + caption(block.beforeLabel) + last + caption(block.afterLabel);
+		const title = block.beforeLabel+' / '+block.afterLabel;
 		paper = `<div class="lp-columns"><div>${first}${caption(block.beforeLabel)}</div><div>${last}${caption(block.afterLabel)}</div></div>`;
-		wechat = block.gif ? image(block.gif,block.beforeLabel+' / '+block.afterLabel) : cards;
-		if (block.card) cards = image(block.card[0],block.beforeLabel) + caption(block.beforeLabel)
-			+ image(block.card[1],block.afterLabel) + caption(block.afterLabel);
-		cards += '<button type="button" data-card>下载对比图</button>';
+		wechat = composite('gif',title,block.gif);
+		cards = composite('png',title,block.card);
 	} else if (block.kind === 'prompt') {
 		const text = esc(block.text);
 		const keys = Array.from(new Set(block.text.match(/【[^【】\n]{1,40}】|\{\{[^{}\n]{1,40}\}\}/g) || []));
@@ -56,14 +69,21 @@ export function renderContentBlock(block: ContentBlock): string {
 		web += '<span role="status" class="lp-status"></span>';
 		const stills = items.map(c => '<div>' + (c.poster ? image(c.poster,c.title) : '') + caption(c.title + timing(c)) + '</div>').join('');
 		paper = `<div class="lp-stills">${stills}</div>` + paperLink(block.url);
-		cards = block.montage
-			? media({title:'对照短片', src:block.montage}, false) + caption(items.map(c=>c.title).join(' / '))
-			: items.map(c=>caption(c.title + timing(c)) + media(c,audio)).join('');
-		const movie = block.montage || (!audio && items.length === 1 ? items[0].src : '');
-		if (movie && !items.some(c=>c.start || c.end)) cards += `<a href="${esc(movie)}" download>下载视频</a>`;
-		const targets = sync && block.montage ? [{title:items.map(i=>i.title).join(' / '),src:block.montage}] : items;
-		wechat = targets.map(c => `<section data-lp-media="${audio?'audio':'video'}"><p>${esc(c.title + timing(c))}</p>` +
-			`<div data-lp-review>${media(c,audio)}<small>导出后在微信插入原生${audio?'音频':'视频'}</small></div></section>`).join('');
+		if (sync || playlist) {
+			const title = items.map(c => c.title + timing(c)).join(' / ');
+			const combined = sync ? composite('mp4',title,block.montage) : composite('mp3',title,block.combinedAudio);
+			wechat = `<section data-lp-media="${audio?'audio':'video'}"><p>${esc(title)}</p>` +
+				`<div data-lp-review>${combined}<small>导出后在微信插入一个原生${audio?'音频':'视频'}播放器</small></div></section>`;
+			cards = (sync ? combined : composite('wave',title,block.montage)) + caption(title);
+		} else {
+			const clip = items[0];
+			const movie = block.montage || (!audio ? clip.src : '');
+			cards = block.montage ? media({title:clip.title, src:block.montage}, false) : media(clip,audio);
+			cards += caption(clip.title + timing(clip));
+			if (movie && !clip.start && !clip.end) cards += `<a href="${esc(movie)}" download>下载视频</a>`;
+			wechat = `<section data-lp-media="${audio?'audio':'video'}"><p>${esc(clip.title + timing(clip))}</p>` +
+				`<div data-lp-review>${media(clip,audio)}<small>导出后在微信插入原生${audio?'音频':'视频'}</small></div></section>`;
+		}
 	}
 	return `<section data-lp-block="${block.kind}" style="margin:1.5em 0">${view('web',web)}${view('wechat',wechat)}${view('xiaohongshu',cards)}${view('pdf',paper)}</section>\n`;
 }
@@ -89,6 +109,13 @@ export const contentBlockCSS = `
 [data-lp-block] input{min-width:0;flex:1;accent-color:var(--ink)}
 [data-lp-block] output{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .lp-field input{border:1px solid #c7c3bd;border-radius:6px;padding:6px 10px;font:inherit;color:inherit;background:transparent;width:0}
+.lp-output > [hidden],.lp-output a[hidden]{display:none!important}
+.lp-output > [data-lp-review]{font:13px/1.5 system-ui;margin-top:8px}
+.lp-output [role=status]{display:block;color:#72695d}
+.lp-output [role=status]:empty{display:none}
+.lp-output a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.lp-output img{display:block;margin:auto}
+.lp-output video{max-height:65vh;object-fit:contain}
 .lp-status{display:block;color:#a33822;font-size:14px}
 [data-lp-block=prompt] [data-lp-view=web]{background:#9575430b;padding:4px 18px 18px;border-left:3px solid #b39a73}
 [data-lp-block] .lp-pair{position:relative;isolation:isolate;--amt:50%}

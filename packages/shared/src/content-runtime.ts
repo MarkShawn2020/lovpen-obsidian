@@ -24,33 +24,6 @@ export function mountContentBlocks(root: HTMLElement) {
 		players.forEach(p => { if (!p.paused && !group.includes(p)) p.pause(); });
 	}
 	for (const block of blocks) {
-		const save = block.querySelector<HTMLButtonElement>('[data-card]');
-		if (save) listen(save,'click', async () => {
-			const images = Array.from(block.querySelectorAll<HTMLImageElement>('[data-lp-view=xiaohongshu] img'));
-			const canvas = document.createElement('canvas');
-			canvas.width = 1080;
-			canvas.height = 1440;
-			const ctx = canvas.getContext('2d')!;
-			try {
-				await Promise.all(images.map(i=>i.decode()));
-				ctx.fillStyle = '#fbf7ef';
-				ctx.fillRect(0,0,1080,1440);
-				ctx.fillStyle = '#362a21';
-				ctx.font = '500 38px system-ui';
-				images.forEach((img,i)=>{
-					const scale = Math.min(1000/img.naturalWidth,576/img.naturalHeight);
-					const w = img.naturalWidth*scale, h = img.naturalHeight*scale;
-					ctx.fillText(img.alt,40,i*700+84,1000);
-					ctx.drawImage(img,(1080-w)/2,i*700+116+(576-h)/2,w,h);
-				});
-				const link = document.createElement('a');
-				link.download = '对比图-'+(blocks.indexOf(block)+1)+'.png';
-				link.href = canvas.toDataURL('image/png');
-				link.click();
-			} catch {
-				save.textContent = '请导入本地素材或用 --prepare-media 导出';
-			}
-		});
 		const pair = block.querySelector<HTMLElement>('.lp-pair');
 		const range = pair?.querySelector('input');
 		if (pair && range) listen(range,'input',()=>pair.style.setProperty('--amt',range.value+'%'));

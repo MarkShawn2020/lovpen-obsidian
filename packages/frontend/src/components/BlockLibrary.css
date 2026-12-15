@@ -98,6 +98,18 @@
 .lp-library-demo [data-lp-block] .lp-pair img { border-radius: 8px !important }
 .lp-library-demo .lp-legend { margin-bottom: 0; font-size: 13px; color: var(--muted) }
 .lp-library-demo [data-lp-block] video { max-height: 30vh }
+.lp-library-demo .lp-output { text-align: center }
+.lp-library-demo .lp-output video, .lp-library-demo .lp-output img {
+	display: block;
+	margin-inline: auto;
+	max-height: max(180px, 100cqh - 225px);
+	object-fit: contain;
+}
+.lp-library-demo .lp-output > img { width: auto !important }
+.lp-library-demo .lp-output [role=status]:not(:empty) { padding: 32px 0 }
+.lp-library-demo .lp-output a { display: inline-block; padding: 6px 14px; border: 1px solid #d8c8be; border-radius: 7px; text-decoration: none }
+.lp-library-demo .lp-output a[hidden] { display: none }
+.lp-library-demo [data-lp-view=xiaohongshu] .lp-output { text-align:center }
 .lp-library-demo [data-lp-block] .lp-track { margin-top: 0 }
 .lp-library-demo [data-lp-block] .lp-track + .lp-track { margin-top: 16px }
 .lp-library-demo [data-lp-block=video-compare] [data-lp-view=web] .lp-track {
