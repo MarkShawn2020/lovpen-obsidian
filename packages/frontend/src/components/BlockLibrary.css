@@ -99,11 +99,18 @@
 .lp-library-demo .lp-legend { margin-bottom: 0; font-size: 13px; color: var(--muted) }
 .lp-library-demo [data-lp-block] video { max-height: 30vh }
 .lp-library-demo .lp-output { text-align: center }
-.lp-library-demo .lp-output video, .lp-library-demo .lp-output img {
+.lp-library-demo [data-lp-block] .lp-output video, .lp-library-demo .lp-output img {
 	display: block;
 	margin-inline: auto;
-	max-height: max(180px, 100cqh - 225px);
+	max-height: max(190px, 100cqh - 244px);
 	object-fit: contain;
+}
+.lp-library-demo [data-lp-media] > [data-lp-review],
+.lp-library-demo [data-lp-media]:has(.lp-output) p { text-align: center }
+.lp-library-demo [data-lp-media] > [data-lp-review] small { color: var(--muted) }
+@container (max-width: 460px) {
+	.lp-library-demo [data-lp-block] .lp-output video,
+	.lp-library-demo .lp-output img { max-height: max(190px, 100cqh - 268px) }
 }
 .lp-library-demo .lp-output > img { width: auto !important }
 .lp-library-demo .lp-output [role=status]:not(:empty) { padding: 32px 0 }
