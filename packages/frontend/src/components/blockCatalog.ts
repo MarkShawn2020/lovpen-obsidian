@@ -11,6 +11,7 @@ type BlockSample = {
 };
 
 const sampleRoot = '/component-samples/';
+const audioPath = /\.(?:mp3|wav|m4a|ogg|aac)$/i;
 const sample = (file: string) => 'https://pen.lovstudio.ai' + sampleRoot + file;
 const label = (src: string, title: string) => src?.split('/').pop()?.replace(/\.[^.]+$/, '') || title;
 
@@ -53,7 +54,8 @@ export const blockCatalog: BlockSample[] = [
 	{
 		name: '媒体片段', icon: Film, group: '音视频', kind: 'media-clip',
 		description: '只播放指定时间段。在 Markdown 中修改起止秒数。',
-		body: ([src]) => `title: ${label(src, '小船经过湖心')}
+		body: ([src]) => `type: ${src && audioPath.test(src) ? 'audio' : 'video'}
+title: ${label(src, '小船经过湖心')}
 ${film(src, 'dusk')}
 start: ${src ? 0 : 1}
 end: 4`
@@ -67,14 +69,15 @@ end: 4`
 
 const mediaPattern = {
 	compare: /\.(?:png|jpe?g|gif|webp|avif)$/i,
-	'audio-compare': /\.(?:mp3|wav|m4a|ogg|aac)$/i,
+	'audio-compare': audioPath,
 	'video-compare': /\.(?:mp4|webm|mov|m4v)$/i,
 	'media-clip': /\.(?:mp3|wav|m4a|ogg|aac|mp4|webm|mov|m4v)$/i
 };
 
 export function availableSources(kind: ContentBlock['kind'], sources: string[]) {
 	if (kind === 'prompt') return [];
-	return sources.filter(s => s === s.trim() && !/[\x00-\x1f'"\\]/.test(s) && mediaPattern[kind].test(s));
+	return sources.filter(s => s === s.trim() && !/[\x00-\x1f'"\\]/.test(s)
+		&& !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(s) && mediaPattern[kind].test(s));
 }
 
 export function makeSample(item: BlockSample, chosen: string[], urls: Map<string, string>) {

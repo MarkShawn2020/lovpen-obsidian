@@ -76,6 +76,7 @@
 .lp-library-body { grid-area: body; display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .lp-library-detail {
 	flex: 1;
+	container-type: size;
 	overflow: auto;
 	overscroll-behavior: contain;
 	padding: 24px 32px;
@@ -88,12 +89,24 @@
 .lp-library-demo .lp-platform button { padding: 5px 14px; font-size: 13px }
 .lp-library-demo .lp-platform [aria-pressed=true] { color: var(--accent); font-weight: 600 }
 .lp-library-demo [data-lp-block] { margin: 18px 0 0 !important; font-size: 15px }
+.lp-library-demo [data-lp-view=web]:has(.lp-pair) { width: fit-content; max-width: 100%; margin: auto }
 .lp-library-demo .lp-pair { max-width: 100%; border-radius: 8px }
+.lp-library-demo [data-lp-block] .lp-pair > img {
+	width: auto !important;
+	max-height: max(180px, 100cqh - 190px);
+}
 .lp-library-demo [data-lp-block] .lp-pair img { border-radius: 8px !important }
 .lp-library-demo .lp-legend { margin-bottom: 0; font-size: 13px; color: var(--muted) }
 .lp-library-demo [data-lp-block] video { max-height: 30vh }
 .lp-library-demo [data-lp-block] .lp-track { margin-top: 0 }
 .lp-library-demo [data-lp-block] .lp-track + .lp-track { margin-top: 16px }
+.lp-library-demo [data-lp-block=video-compare] [data-lp-view=web] .lp-track {
+	display: inline-block;
+	width: calc(50% - 6px);
+	margin: 0 0 10px;
+	vertical-align: top;
+}
+.lp-library-demo [data-lp-block=video-compare] .lp-track + .lp-track { margin-left: 12px }
 .lp-library-demo [data-lp-block] [data-lp-view=wechat] p { margin-top: 16px; margin-bottom: 8px }
 .lp-library-demo [data-lp-block] [data-lp-view=web] .lp-field { flex-wrap: wrap }
 .lp-library-demo [data-lp-block] [data-lp-view=web] .lp-field input { min-width: 100px }
@@ -123,7 +136,6 @@
 .lp-library-insert:hover { background: #984426 }
 @media (max-height:780px) and (min-width:701px) {
 	.lp-library-detail { padding: 16px 24px }
-	.lp-library-demo [data-lp-view=web]:has(.lp-pair) { max-width: min(100%, max(360px, calc((92dvh - 345px) * 1.77))); margin: auto }
 }
 @media (max-width:700px) {
 	.lp-library[data-slot="dialog-content"] {
@@ -133,9 +145,9 @@
 	.lp-library [data-slot="dialog-close"] { top: 10px; right: 12px }
 	.lp-library .lp-library-title { padding: 0 16px }
 	.lp-library-rail { padding: 10px 16px 0; border: 0; border-bottom: 1px solid var(--line) }
-	.lp-library-rail nav { display: flex; overflow-x: auto; gap: 5px; padding: 8px 0; scrollbar-width: thin }
+	.lp-library-rail nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; padding: 8px 0 }
 	.lp-library-group { display: none }
-	.lp-library-rail nav button { flex: none; width: auto; height: 34px; font-size: 13px; gap: 6px; padding: 0 9px }
+	.lp-library-rail nav button { justify-content: center; height: 35px; font-size: 13px; gap: 5px; padding: 0 3px }
 	.lp-library-search input { height: 32px; font-size: 16px }
 	.lp-library-detail { padding: 16px }
 	.lp-library-detail header h2 { font-size: 19px }
@@ -147,4 +159,13 @@
 	.lp-library-insert { width: 100% }
 	.lp-library-assets label { flex-direction: column; align-items: start; gap: 3px }
 	.lp-library-assets select { width: 100% }
+}
+@media (max-width:340px) {
+	.lp-library-rail nav button svg { display: none }
+}
+@media (max-height:500px) {
+	.lp-library[data-slot="dialog-content"] { overflow-y: auto; grid-template-rows: 44px minmax(340px, 1fr) }
+}
+@media (max-height:500px) and (max-width:700px) {
+	.lp-library[data-slot="dialog-content"] { grid-template-rows: 44px auto minmax(340px, 1fr) }
 }
