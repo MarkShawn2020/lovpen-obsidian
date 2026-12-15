@@ -445,6 +445,10 @@ const render = async (request, resources) => {
     };
     const blocks = request.markdown.includes(':::') ? runtime.renderer.listContentBlocks(request.markdown) : [];
     const media = request.prepare_media && blocks.length ? await prepareBlocks(blocks, request) : null;
+    // The offline reader has no browser encoder. Keep both originals visible in its static layout.
+    if (!request.prepare_media) {
+      for (const block of blocks) if (block.kind === 'compare') block.staticPreview = true;
+    }
     let fragment = runtime.renderer.renderStandaloneArticle(
       request.markdown,
       headlessSettings,

@@ -50,8 +50,8 @@ export function renderContentBlock(block: ContentBlock): string {
 			<div class="lp-legend"><span>${esc(block.beforeLabel)}</span><span>${esc(block.afterLabel)}</span></div>`;
 		const title = block.beforeLabel+' / '+block.afterLabel;
 		paper = `<div class="lp-columns"><div>${first}${caption(block.beforeLabel)}</div><div>${last}${caption(block.afterLabel)}</div></div>`;
-		wechat = composite('gif',title,block.gif);
-		cards = composite('png',title,block.card);
+		wechat = block.staticPreview && !block.gif ? paper : composite('gif',title,block.gif);
+		cards = block.staticPreview ? paper : composite('png',title,block.card);
 	} else if (block.kind === 'prompt') {
 		const text = esc(block.text);
 		const keys = Array.from(new Set(block.text.match(/【[^【】\n]{1,40}】|\{\{[^{}\n]{1,40}\}\}/g) || []));
@@ -115,7 +115,7 @@ export const contentBlockCSS = `
 .lp-output [role=status]:empty{display:none}
 .lp-output a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .lp-output img{display:block;width:100%;height:auto;margin:auto}
-.lp-output video{max-height:65vh;object-fit:contain}
+[data-lp-block] .lp-output video{width:auto;margin-inline:auto;max-height:65vh;object-fit:contain}
 .lp-status{display:block;color:#a33822;font-size:14px}
 [data-lp-block=prompt] [data-lp-view=web]{background:#9575430b;padding:4px 18px 18px;border-left:3px solid #b39a73}
 [data-lp-block] .lp-pair{position:relative;isolation:isolate;--amt:50%}

@@ -2764,7 +2764,7 @@ export const StandaloneApp: React.FC = () => {
 			}
 		}
 		if (mode === 'wechat' && copyElement.querySelector('[data-lp-media]')) {
-			new webAdapter.Notice('复制后请按标题插入原生音视频。可用 --prepare-media 生成素材清单。');
+			new webAdapter.Notice('复制后请按标题插入原生播放器。每组对比只需一个，合成文件可在公众号预览中下载。');
 		}
 		const portableHtml = () => {
 			const clone = copyElement.cloneNode(true) as HTMLElement;
