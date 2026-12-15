@@ -3,7 +3,7 @@ import {useSetAtom} from 'jotai';
 import {domToPng} from 'modern-screenshot';
 import {LOVPEN_WECHAT_COPY_ROOT_SELECTOR, applyCodeBlockScale, extractWechatClipboardHTML, findScreenshotElement, isPreviewRenderPluginEnabled, normalizePreviewRenderPlugins} from '@lovpen/shared';
 import type {Template} from '@lovpen/shared';
-import {BlockMenu} from './BlockMenu';
+import {BlockLibrary} from './BlockLibrary';
 import {LovpenReactBridge} from './LovpenReactBridge';
 import {AvatarPreview} from './ui/AvatarPreview';
 import {LovpenLogo} from './ui/LovpenLogo';
@@ -60,7 +60,7 @@ import {
 	pickDesktopDocumentPath,
 	readDesktopPdf
 } from '../services/desktopBridge';
-import {ArrowLeft, Check, CircleAlert, Cloud, CloudUpload, CopyPlus, Download, Eye, FilePlus2, FileSearch, FileText, FolderInput, FolderOpen, Images, LoaderCircle, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
+import {ArrowLeft, Blocks, Check, CircleAlert, Cloud, CloudUpload, CopyPlus, Download, Eye, FilePlus2, FileSearch, FileText, FolderInput, FolderOpen, Images, LoaderCircle, LogOut, Palette, Plus, Trash2, Upload, User} from 'lucide-react';
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -809,6 +809,7 @@ export const StandaloneApp: React.FC = () => {
 	const [localAssetUrls, setLocalAssetUrls] = useState<Record<string, string>>({});
 	const [assetTaskProgress, setAssetTaskProgress] = useState<AssetTaskProgress | null>(null);
 	const [assetMenuOpen, setAssetMenuOpen] = useState(false);
+	const [libraryOpen, setLibraryOpen] = useState(() => /^\/components\/?$/.test(window.location.pathname));
 	const [isSourcePdfOpen, setIsSourcePdfOpen] = useState(false);
 	const [documentTemplatePreview, setDocumentTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
 	const [themeTemplatePreview, setThemeTemplatePreview] = useState<DocumentTemplatePreviewState | null>(null);
@@ -821,15 +822,17 @@ export const StandaloneApp: React.FC = () => {
 
 	const editorRef = useRef<HTMLTextAreaElement>(null);
 	const insertComponent = (template: string) => {
-		const editor = editorRef.current;
-		if (!editor || !template) return;
-		const at = editor.selectionEnd;
-		const prefix = markdown.slice(0,at);
-		const addition = (prefix && !prefix.endsWith('\n\n') ? '\n\n' : '') + template + '\n\n';
+		const position = editorRef.current?.selectionEnd ?? markdown.length;
+		const frontmatter = markdown.match(/^---\r?\n[\s\S]*?\n---(?:\r?\n|$)/)?.[0];
+		const at = frontmatter && position < frontmatter.length ? markdown.length : position;
+		const prefix = markdown.slice(0, at);
+		const addition = (prefix && !prefix.endsWith('\n\n') ? (prefix.endsWith('\n') ? '\n' : '\n\n') : '') + template + '\n\n';
+		setWorkspaceView('editor');
 		setMarkdown(prefix + addition + markdown.slice(at));
 		requestAnimationFrame(() => {
-			editor.focus();
-			editor.setSelectionRange(at + addition.length, at + addition.length);
+			const editor = editorRef.current;
+			editor?.focus();
+			editor?.setSelectionRange(at + addition.length, at + addition.length);
 		});
 	};
 	const markdownRef = useRef(markdown);
@@ -867,6 +870,14 @@ export const StandaloneApp: React.FC = () => {
 		() => activeProject?.localAssets || [],
 		[activeProject?.localAssets]
 	);
+	const libraryAssets = useMemo(() => {
+		const urls = new Map<string, string>();
+		for (const asset of activeLocalAssets) {
+			const url = localAssetUrls[asset.file.id];
+			if (url) urls.set(asset.source, url);
+		}
+		return urls;
+	}, [activeLocalAssets, localAssetUrls]);
 	const deferredMarkdown = useDeferredValue(markdown);
 	const localAssetReferences = useMemo(
 		() => extractMarkdownAssetReferences(deferredMarkdown),
@@ -1019,8 +1030,8 @@ export const StandaloneApp: React.FC = () => {
 				activeProjectId
 			);
 		}
-		if (!pendingRouteProjectIdRef.current) updateProjectRoute(activeProjectId, 'replace');
-	}, [activeProjectId, user]);
+		if (!libraryOpen && !pendingRouteProjectIdRef.current) updateProjectRoute(activeProjectId, 'replace');
+	}, [activeProjectId, user, libraryOpen]);
 
 	useEffect(() => {
 		let disposed = false;
@@ -2774,6 +2785,8 @@ export const StandaloneApp: React.FC = () => {
 
 	return (
 		<>
+			<BlockLibrary key={activeProjectId} open={libraryOpen} onOpenChange={setLibraryOpen}
+				assets={libraryAssets} onInsert={insertComponent} />
 			<Dialog open={isSourcePdfOpen} onOpenChange={setIsSourcePdfOpen}>
 				<DialogContent className="h-[min(90vh,900px)] max-w-[min(94vw,1200px)] grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden border-[#D8D2C4] bg-[#FDFCF9] p-0">
 					<DialogHeader className="border-b border-[#E8E3D8] bg-[#F7F4EE] px-5 py-4 pr-12">
@@ -3106,6 +3119,14 @@ export const StandaloneApp: React.FC = () => {
 									>
 										<Palette size={15} strokeWidth={1.8} />
 										<span>主题市场</span>
+									</button>
+									<button
+										type="button"
+										className="hidden h-9 w-full items-center gap-2 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-left text-sm font-medium text-[#4F4B45] hover:bg-[#F2F0EA] lg:flex"
+										onClick={() => setLibraryOpen(true)}
+									>
+										<Blocks size={15} strokeWidth={1.8}/>
+										<span>组件库</span>
 									</button>
 								</div>
 							</div>
@@ -3531,7 +3552,11 @@ export const StandaloneApp: React.FC = () => {
 													}}
 													className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[#181818] outline-none hover:border-[#E1DED4] hover:bg-white focus:border-[#CC785C] focus:bg-white"
 												/>
-											<BlockMenu onInsert={insertComponent} />
+											<button type="button" aria-label="打开组件库" aria-haspopup="dialog"
+												className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-[#D8D2C4] bg-white px-2.5 text-xs font-medium text-[#5F594F] hover:border-[#CC785C] hover:text-[#A75C45]"
+												onClick={() => setLibraryOpen(true)}>
+												<Blocks size={14} strokeWidth={1.8}/>组件库
+											</button>
 											{activeSourceDocument ? (
 													<button
 														type="button"
