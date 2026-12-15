@@ -21,4 +21,4 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-lovpen_cli = ["cli_spec.json", "node_backend.mjs"]
+lovpen_cli = ["cli_spec.json", "node_backend.mjs", "content_assets.mjs"]

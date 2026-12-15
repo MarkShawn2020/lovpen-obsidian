@@ -1,3 +1,4 @@
+import {prepareBlocks} from './content_assets.mjs';
 import fs from 'node:fs/promises';
 import {constants as fsConstants} from 'node:fs';
 import {spawn} from 'node:child_process';
@@ -442,19 +443,41 @@ const render = async (request, resources) => {
       author: request.author || '',
       articleTitle: request.title || '',
     };
-    const fragment = runtime.renderer.renderStandaloneArticle(
+    const blocks = request.markdown.includes(':::') ? runtime.renderer.listContentBlocks(request.markdown) : [];
+    const media = request.prepare_media && blocks.length ? await prepareBlocks(blocks, request) : null;
+    let fragment = runtime.renderer.renderStandaloneArticle(
       request.markdown,
       headlessSettings,
       articleInfo,
       personalInfo,
+      blocks.length ? blocks : undefined,
     );
-    const css = runtime.renderer.composeStandaloneCSS(settings);
+    let css = runtime.renderer.composeStandaloneCSS(settings);
+    if (blocks.length && request.format !== 'wechat') {
+      const code = await compileBrowserSource(runtime.vite,
+        path.join(request.project_root,'packages/shared/src/content-runtime.ts'),
+        'mountContentBlocks', '__lovpenMount');
+      css += runtime.renderer.contentBlockCSS + `
+        html{background:#f4f2ed}
+        body{max-width:760px;margin:0 auto;padding:0 0 48px;line-height:1.75}
+        body>.lovpen-renderer{padding:clamp(16px,5vw,52px);border:1px solid #ebe7de;background:#fffefa}
+        body>.lovpen-renderer h1:first-child{margin-top:0}
+        body>.lovpen-renderer .lp-platform button{font-family:system-ui}
+        body>.lovpen-renderer p{line-height:1.85}
+        @page{margin:17mm}
+        .lp-platform{position:sticky;top:6px;z-index:9;margin:12px auto 20px;box-shadow:0 1px 6px #47382016}
+        .lovpen img{max-width:100%;height:auto}
+        @media print {body,html,body>.lovpen-renderer{max-width:none;padding:0;background:white;border:none;font-size:10.8pt;line-height:1.5}
+        body>.lovpen-renderer h2{margin:1.4em 0 .6em}body>.lovpen-renderer p{line-height:1.6;margin:0 0 1em}}`;
+      fragment = runtime.renderer.blockToolbar + `<main class="lovpen-renderer">${fragment}</main><script>${code}\nglobalThis.__lovpenMount(document.body);</script>`;
+    }
     const outputFormat = request.format === 'wechat' ? 'wechat' : 'standalone';
     const wechat = outputFormat === 'wechat'
       ? await renderWechatClipboard({root: request.project_root, vite: runtime.vite, fragment, css, settings})
       : null;
     return {
       fragment: wechat?.html || fragment,
+      ...(blocks.length && {content_blocks: blocks.map(b=>b.kind), media}),
       css,
       theme,
       highlight,

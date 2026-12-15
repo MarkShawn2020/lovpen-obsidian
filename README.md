@@ -36,6 +36,9 @@ Lovpen transforms Markdown into professionally formatted content across Web, Des
 
 ## Features
 
+### Content blocks
+Use [Markdown content blocks](docs/content-blocks.md) to compare images, audition audio, synchronize two videos, trim media clips and fill prompt variables. Preview the article for Web, WeChat, Xiaohongshu and print. The optional CLI media export produces a local asset manifest.
+
 ### Real-Time Rendering
 - **Zero-Delay Sync**: Instant editor-to-preview updates
 - **Single Rendering Path**: No double-rendering or visual jumps

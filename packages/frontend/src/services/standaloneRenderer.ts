@@ -1,3 +1,5 @@
+import {contentBlockExtension, type ContentBlock} from '@lovpen/shared';
+export {blockToolbar, contentBlockCSS} from '@lovpen/shared';
 import Handlebars from 'handlebars';
 import {Renderer, marked} from 'marked';
 import hljs from 'highlight.js';
@@ -80,6 +82,19 @@ const normalizeLanguage = (language?: string): string => {
 	const value = (language || '').trim().split(/\s+/)[0];
 	return value || 'plaintext';
 };
+
+marked.use(contentBlockExtension());
+
+export function listContentBlocks(markdown: string): ContentBlock[] {
+	const blocks: ContentBlock[] = [];
+	const {body} = parseFrontMatter(markdown);
+	marked.walkTokens(marked.lexer(stripMarkdownImageAttributes(body)), token => {
+		if (token.type !== 'lovpenBlock') return;
+		if (token.issue) throw new Error(token.issue);
+		blocks.push(token.block);
+	});
+	return blocks;
+}
 
 const renderer = new Renderer();
 
@@ -223,10 +238,17 @@ export const renderStandaloneArticle = (
 	markdown: string,
 	settings: ViteReactSettings,
 	articleInfo: ArticleInfoData,
-	personalInfo: PersonalInfo
+	personalInfo: PersonalInfo,
+	prepared?: ContentBlock[]
 ): string => {
+	let index = 0;
 	const {body, meta} = parseFrontMatter(markdown);
 	const rendered = marked.parse(stripMarkdownImageAttributes(body), {
+		walkTokens(token) {
+			if (token.type !== 'lovpenBlock' || !prepared) return;
+			if (token.issue || prepared[index]?.kind !== token.block.kind) throw new Error('组件与媒体顺序不一致');
+			token.block = prepared[index++];
+		},
 		async: false,
 		breaks: true,
 		gfm: true,

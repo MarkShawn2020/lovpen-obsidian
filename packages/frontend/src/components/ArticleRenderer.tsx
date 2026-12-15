@@ -1,3 +1,4 @@
+import {blockToolbar, contentBlockCSS, mountContentBlocks} from '@lovpen/shared';
 import React, { useRef, useEffect, memo } from 'react';
 import { domToPng } from 'modern-screenshot';
 import { domUpdater } from '../utils/domUpdater';
@@ -42,6 +43,7 @@ function clearRenderedImageBackgrounds(container: HTMLElement) {
   container.querySelectorAll<HTMLElement>(IMAGE_SURFACE_SELECTOR).forEach(clearSurfaceBackground);
 
   container.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
+    if (image.closest('[data-lp-block]')) return;
     image.style.setProperty('mix-blend-mode', 'multiply', 'important');
 
     let current = image.parentElement;
@@ -859,6 +861,23 @@ function createUploadAsImageButton(preElement: HTMLElement, codeElement: HTMLEle
 export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const isInitialized = useRef(false);
+  const root = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const host = root.current;
+    if (!host) return;
+    let cleanup: (() => void) | undefined;
+    const refresh = () => {
+      cleanup?.();
+      const hasBlocks = Boolean(host.querySelector('[data-lp-block]'));
+      const toolbar = host.querySelector<HTMLElement>('.lp-chooser')!;
+      toolbar.hidden = !hasBlocks;
+      if (hasBlocks) cleanup = mountContentBlocks(host);
+    };
+    refresh();
+    const unsubscribe = domUpdater.onUpdate(refresh);
+    return () => { unsubscribe(); cleanup?.(); };
+  }, [html]);
 
   useEffect(() => {
     if (containerRef.current) {
@@ -974,11 +993,11 @@ export const ArticleRenderer: React.FC<ArticleRendererProps> = memo(({ html }) =
   }, [html]);
 
   return (
-    <div
-      ref={containerRef}
-      style={{background: 'transparent'}}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    <div ref={root}>
+      <style>{contentBlockCSS}</style>
+      <div hidden className="lp-chooser" dangerouslySetInnerHTML={{__html: blockToolbar}} />
+      <div ref={containerRef} style={{background: 'transparent'}} dangerouslySetInnerHTML={{__html: html}} />
+    </div>
   );
 });
 

@@ -100,6 +100,33 @@ fn collect_references(markdown: &str) -> Vec<AssetReference> {
             }
         }
     }
+    // The editor and native importer share the same component asset fields.
+    let component = Regex::new(r"^ {0,3}:::(compare|audio-compare|video-compare|media-clip)\s*$").unwrap();
+    let field = Regex::new(r#"^\s*(?:-\s+)?(?:before|after|src|poster|gif|montage):\s*["']?([^"']+?)["']?\s*$"#).unwrap();
+    let mut inside = false;
+    let mut fence = None;
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        if let Some(mark) = fence {
+            if trimmed.starts_with(mark) { fence = None; }
+        } else if !inside {
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                fence = Some(&trimmed[..3]);
+            } else {
+                inside = component.is_match(line);
+            }
+        } else if trimmed == ":::" {
+            inside = false;
+        } else if let Some(captures) = field.captures(line) {
+            let source = captures[1].trim();
+            if is_local_source(source) && seen.insert(source.to_string()) {
+                references.push(AssetReference {
+                    source: source.to_string(),
+                    kind: "html-media",
+                });
+            }
+        }
+    }
     references
 }
 

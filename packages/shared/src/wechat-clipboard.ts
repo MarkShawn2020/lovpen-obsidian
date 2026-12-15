@@ -30,6 +30,11 @@ const LOVPEN_ACTION_SELECTOR = [
 ].join(', ');
 
 const removeWechatUnsupportedElements = (container: HTMLElement): void => {
+	container.querySelectorAll('.lp-chooser,.lp-platform,[data-lp-review],[data-lp-view]:not([data-lp-view="wechat"])').forEach(el => el.remove());
+	container.querySelectorAll<HTMLElement>('[data-lp-view="wechat"]').forEach(el => {
+		el.style.display = 'block';
+		el.removeAttribute('data-lp-view');
+	});
 	container.querySelectorAll('script, style, link[rel="stylesheet"]').forEach((element) => element.remove());
 };
 

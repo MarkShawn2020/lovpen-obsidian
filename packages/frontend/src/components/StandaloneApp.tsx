@@ -3,6 +3,7 @@ import {useSetAtom} from 'jotai';
 import {domToPng} from 'modern-screenshot';
 import {LOVPEN_WECHAT_COPY_ROOT_SELECTOR, applyCodeBlockScale, extractWechatClipboardHTML, findScreenshotElement, isPreviewRenderPluginEnabled, normalizePreviewRenderPlugins} from '@lovpen/shared';
 import type {Template} from '@lovpen/shared';
+import {BlockMenu} from './BlockMenu';
 import {LovpenReactBridge} from './LovpenReactBridge';
 import {AvatarPreview} from './ui/AvatarPreview';
 import {LovpenLogo} from './ui/LovpenLogo';
@@ -818,6 +819,19 @@ export const StandaloneApp: React.FC = () => {
 		initialActiveProject.title || getProjectTitle(initialActiveProject.markdown)
 	);
 
+	const editorRef = useRef<HTMLTextAreaElement>(null);
+	const insertComponent = (template: string) => {
+		const editor = editorRef.current;
+		if (!editor || !template) return;
+		const at = editor.selectionEnd;
+		const prefix = markdown.slice(0,at);
+		const addition = (prefix && !prefix.endsWith('\n\n') ? '\n\n' : '') + template + '\n\n';
+		setMarkdown(prefix + addition + markdown.slice(at));
+		requestAnimationFrame(() => {
+			editor.focus();
+			editor.setSelectionRange(at + addition.length, at + addition.length);
+		});
+	};
 	const markdownRef = useRef(markdown);
 	const settingsRef = useRef(settings);
 	const projectsRef = useRef(projects);
@@ -2691,7 +2705,10 @@ export const StandaloneApp: React.FC = () => {
 			return;
 		}
 
-		if (mode === 'image') {
+		if (mode === 'image' || (mode === 'xiaohongshu' && document.querySelector('[data-lp-block]'))) {
+			if (mode === 'xiaohongshu') {
+				document.querySelector<HTMLButtonElement>('.lp-platform [data-platform="xiaohongshu"]')?.click();
+			}
 			const result = findScreenshotElement(document);
 			if (!result) {
 				new webAdapter.Notice('未找到文章内容，无法生成图片');
@@ -2701,8 +2718,10 @@ export const StandaloneApp: React.FC = () => {
 			const codeBlockScale = isPreviewRenderPluginEnabled(settings, 'code-block-scale')
 				? applyCodeBlockScale(result.element)
 				: null;
-			const dataUrl = await domToPng(result.element, {quality: 1, scale: 2});
-			codeBlockScale?.restore();
+			const dataUrl = await domToPng(result.element, {
+				quality: 1, scale: 2,
+				filter: node => !(node instanceof Element && node.matches('.lp-chooser,[data-card],[data-lp-view] a[download]'))
+			}).finally(() => codeBlockScale?.restore());
 			const blob = await (await fetch(dataUrl)).blob();
 			await navigator.clipboard.write([new ClipboardItem({'image/png': blob})]);
 			new webAdapter.Notice('已复制图片到剪贴板');
@@ -2718,12 +2737,21 @@ export const StandaloneApp: React.FC = () => {
 			return;
 		}
 
+		if (mode === 'wechat' && copyElement.querySelector('[data-lp-media]')) {
+			new webAdapter.Notice('复制后请按标题插入原生音视频。可用 --prepare-media 生成素材清单。');
+		}
+		const portableHtml = () => {
+			const clone = copyElement.cloneNode(true) as HTMLElement;
+			clone.querySelectorAll('.lp-chooser,[data-lp-view]:not([data-lp-view="pdf"])').forEach(el=>el.remove());
+			clone.querySelectorAll<HTMLElement>('[data-lp-view="pdf"]').forEach(el=>{el.style.display='block';});
+			return clone.outerHTML;
+		};
 		const htmlContent = mode === 'wechat'
 			? extractWechatClipboardHTML(copyElement, (copyElement as HTMLElement).outerHTML, {
 				styleSourceElement: copyElement,
 				backgroundSourceElement: wechatCopyRoot || copyElement
 			})
-			: (copyElement as HTMLElement).outerHTML;
+			: portableHtml();
 
 		await navigator.clipboard.write([new ClipboardItem({
 			'text/html': new Blob([htmlContent], {type: 'text/html'})
@@ -3503,6 +3531,7 @@ export const StandaloneApp: React.FC = () => {
 													}}
 													className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold text-[#181818] outline-none hover:border-[#E1DED4] hover:bg-white focus:border-[#CC785C] focus:bg-white"
 												/>
+											<BlockMenu onInsert={insertComponent} />
 											{activeSourceDocument ? (
 													<button
 														type="button"
@@ -3533,6 +3562,7 @@ export const StandaloneApp: React.FC = () => {
 											</button>
 										</div>
 									<textarea
+										ref={editorRef}
 										value={markdown}
 										onChange={(event) => setMarkdown(event.target.value)}
 										onPaste={handleEditorPaste}
