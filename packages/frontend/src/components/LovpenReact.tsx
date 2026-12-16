@@ -25,7 +25,7 @@ import {
 	type PreviewRenderPluginSetting,
 	type TocInsertionPosition
 } from "@lovpen/shared";
-import {ArrowDown, ArrowUp, Bot, ChevronDown, ChevronRight, Cloud, Eye, FileText, Heading1, Image, ImagePlus, Link2, ListOrdered, ListTree, MoreHorizontal, Palette, Plug, User, X} from "lucide-react";
+import {ArrowDown, ArrowUp, BookOpen, Bot, ChevronDown, ChevronRight, Cloud, CodeXml, Eye, FileDown, FileText, GraduationCap, Heading1, Image, ImagePlus, LayoutTemplate, Link2, ListOrdered, ListTree, MessageCircle, MoreHorizontal, Palette, Plug, ScrollText, SlidersHorizontal, User, X} from "lucide-react";
 import packageJson from "../../package.json";
 
 import {logger} from "../../../shared/src/logger";
@@ -50,43 +50,43 @@ const copyOptions = {
 		id: 'wechat',
 		name: '微信公众号',
 		description: '复制为适合微信公众号的格式',
-		icon: '📱',
+		icon: MessageCircle,
 	},
 	html: {
 		id: 'html',
 		name: 'HTML格式',
 		description: '复制为标准HTML格式',
-		icon: '📄',
+		icon: CodeXml,
 	},
 	image: {
 		id: 'image',
 		name: '图片',
 		description: '生成并复制为图片',
-		icon: '🖼️',
+		icon: Image,
 	},
 	zhihu: {
 		id: 'zhihu',
 		name: '知乎',
 		description: '复制为适合知乎的格式',
-		icon: '🎓',
+		icon: GraduationCap,
 	},
 	xiaohongshu: {
 		id: 'xiaohongshu',
 		name: '小红书',
 		description: '复制为适合小红书的格式',
-		icon: '📕',
+		icon: BookOpen,
 	},
 	pdf: {
 		id: 'pdf',
 		name: 'PDF',
 		description: '导出为 PDF 文件',
-		icon: '📑',
+		icon: FileDown,
 	},
 	arxiv: {
 		id: 'arxiv',
 		name: 'arXiv',
 		description: '导出单个 PDF，便于提交到 arXiv',
-		icon: '🔬',
+		icon: ScrollText,
 	},
 } satisfies Record<string, CopyOption>;
 
@@ -577,7 +577,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 							: 'border-[#E8E6DC] bg-white text-[#3d3d3d] hover:border-[#D97757]'
 					}`}
 				>
-					<Palette className="h-3.5 w-3.5"/>
+					<LayoutTemplate className="size-4"/>
 				</button>
 				{templateManagerOpen && renderFloatingPanel(
 					<div
@@ -630,7 +630,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 							: 'border-[#E8E6DC] bg-white text-[#3d3d3d] hover:border-[#D97757]'
 					}`}
 					>
-						<Plug className="h-3.5 w-3.5"/>
+						<SlidersHorizontal className="size-4"/>
 					</button>
 					{previewSettingsOpen && renderFloatingPanel(
 						<div
@@ -969,11 +969,12 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 	const activeSecondaryHeaderNavItem = secondaryHeaderNavItems.find(item => item.key === activeSection);
 
 	const appHeader = (
-		<header className="relative z-40 flex h-12 flex-shrink-0 items-center gap-2 border-b border-[#E8E6DC] bg-[#F9F9F7]/95 px-2 backdrop-blur-xl">
-			<div className="flex min-w-0 flex-1 items-center gap-2">
+		<header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-[#E8E6DC] bg-[#F9F9F7]/95 px-1.5 py-1 backdrop-blur-xl">
+			{/* The split pane can be narrow even in a wide window. Measure the space left by the actions. */}
+			<div className="@container/nav flex min-w-36 flex-1 items-center gap-1.5">
 				{showAppIdentity && (
 					<>
-						<div className="hidden flex-shrink-0 items-center gap-2 pr-1 lg:flex">
+						<div className="hidden shrink-0 items-center gap-2 pr-1 @[32rem]/nav:flex">
 							<LovpenLogo className="h-6 w-6 text-[#D97757]"/>
 							<div className="min-w-0">
 								<div className="flex items-baseline gap-1.5">
@@ -982,7 +983,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 								</div>
 							</div>
 						</div>
-						<div className="hidden h-5 w-px flex-shrink-0 bg-[#E8E6DC] lg:block"/>
+						<div className="hidden h-5 w-px shrink-0 bg-[#E8E6DC] @[32rem]/nav:block"/>
 					</>
 				)}
 				<nav
@@ -999,14 +1000,14 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 								title={label}
 								aria-label={label}
 								aria-current={isActive ? 'page' : undefined}
-								className={`relative inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors ${
+								className={`relative inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors @[14rem]/nav:px-2 ${
 									isActive
 										? 'bg-[#CC785C] text-white shadow-sm'
 										: 'text-[#3d3d3d] hover:bg-[#F2F0EA]'
 								}`}
 							>
-								<Icon className="h-3.5 w-3.5"/>
-								<span className="hidden xl:inline">{label}</span>
+								<Icon className="size-3.5 @[13rem]/nav:hidden @[18rem]/nav:block"/>
+								<span className="hidden whitespace-nowrap @[13rem]/nav:inline">{label}</span>
 							</button>
 						);
 					})}
@@ -1024,23 +1025,23 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 							setPreviewSettingsOpen(false);
 							setMoreMenuOpen(open => !open);
 						}}
-						title="更多"
+						title={activeSecondaryHeaderNavItem?.label || '更多'}
 						aria-label="更多"
 						aria-expanded={moreMenuOpen}
-						className={`relative inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors ${
+						className={`flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors @[22rem]/nav:px-2 ${
 							moreMenuOpen || isSecondarySectionActive
 								? 'border-[#CC785C] bg-[#CC785C] text-white shadow-sm'
 								: 'border-[#E8E6DC] bg-white/80 text-[#3d3d3d] hover:bg-white'
 						}`}
 					>
-						<MoreHorizontal className="h-3.5 w-3.5"/>
-						<span className="hidden lg:inline">
+						<MoreHorizontal className="size-4"/>
+						<span className="hidden whitespace-nowrap @[22rem]/nav:inline">
 							{activeSecondaryHeaderNavItem?.label || '更多'}
 						</span>
 					</button>
 					{moreMenuOpen && (
 						<div
-							className="absolute left-0 top-10 z-50 w-44 rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] p-1.5 shadow-xl"
+							className="absolute -right-8 top-10 z-50 w-44 rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] p-1.5 shadow-xl @[13rem]/nav:right-0"
 							onClick={(event) => event.stopPropagation()}
 						>
 							{secondaryHeaderNavItems.map(({key, label, icon: Icon}) => {
@@ -1072,8 +1073,11 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 					)}
 				</div>
 			</div>
-			<div className="flex flex-shrink-0 items-center gap-1.5">
-				{activeSection === 'preview' && previewToolbarActions}
+			<div className="ml-auto flex shrink-0 items-center gap-1.5">
+				{/* Reserve four 8-unit buttons and two 1.5-unit gaps so switching views never shifts the tabs. */}
+				<div className="flex items-center gap-1.5 empty:w-35">
+					{activeSection === 'preview' && previewToolbarActions}
+				</div>
 				{showAppIdentity && (
 					<button
 						type="button"
