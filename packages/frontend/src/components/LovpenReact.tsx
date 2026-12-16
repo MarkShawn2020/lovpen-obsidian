@@ -1,5 +1,4 @@
 import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from "react";
-import {createPortal} from "react-dom";
 import {LovpenReactProps} from "../types";
 import {NAV_SECTIONS, Toolbar, TOOLBAR_SECTION_STORAGE_KEY, type NavSection} from "./toolbar/Toolbar";
 import {useSetAtom, useAtomValue} from "jotai";
@@ -15,7 +14,7 @@ import {LovpenLogo} from "./ui/LovpenLogo";
 import {TemplateKitSelector} from "./toolbar/TemplateKitSelector";
 import {Switch} from "./ui/switch";
 import {useSettings} from "../hooks/useSettings";
-import {useShadowRoot} from "../providers/ShadowRootProvider";
+import {Popover, PopoverContent, PopoverTrigger} from "./ui/popover";
 import {
 	applyCodeBlockScale,
 	findScreenshotElement,
@@ -25,15 +24,15 @@ import {
 	type PreviewRenderPluginSetting,
 	type TocInsertionPosition
 } from "@lovpen/shared";
-import {ArrowDown, ArrowUp, BookOpen, Bot, ChevronDown, ChevronRight, Cloud, CodeXml, Eye, FileDown, FileText, GraduationCap, Heading1, Image, ImagePlus, LayoutTemplate, Link2, ListOrdered, ListTree, MessageCircle, MoreHorizontal, Palette, Plug, ScrollText, SlidersHorizontal, User, X} from "lucide-react";
+import {ArrowDown, ArrowUp, BookOpen, Bot, ChevronDown, ChevronLeft, ChevronRight, Cloud, CodeXml, FileDown, FileText, GraduationCap, Heading1, Image, ImagePlus, LayoutTemplate, Link2, ListOrdered, ListTree, MessageCircle, MoreHorizontal, Plug, ScrollText, SlidersHorizontal, User, X} from "lucide-react";
 import packageJson from "../../package.json";
 
 import {logger} from "../../../shared/src/logger";
 
-const primaryHeaderNavItems: {key: NavSection; label: string; icon: React.ElementType}[] = [
-	{key: 'preview', label: '预览', icon: Eye},
-	{key: 'article', label: '文章信息', icon: FileText},
-	{key: 'cover', label: '封面设计', icon: Palette},
+const primaryHeaderNavItems: {key: NavSection; label: string; shortLabel: string}[] = [
+	{key: 'preview', label: '预览', shortLabel: '预览'},
+	{key: 'article', label: '文章信息', shortLabel: '信息'},
+	{key: 'cover', label: '封面设计', shortLabel: '封面'},
 ];
 
 const secondaryHeaderNavItems: {key: NavSection; label: string; icon: React.ElementType}[] = [
@@ -90,7 +89,7 @@ const copyOptions = {
 	},
 } satisfies Record<string, CopyOption>;
 
-const FLOATING_PANEL_MARGIN = 12;
+type HeaderPanel = 'more' | 'templates' | 'settings';
 
 const clampNumber = (value: number, min: number, max: number) =>
 	Math.min(Math.max(value, min), Math.max(min, max));
@@ -215,14 +214,8 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 	const initializeSettings = useSetAtom(initializeSettingsAtom);
 	const isInitializedRef = useRef(false);
 	const {updateSettings, saveSettings} = useSettings(onSaveSettings, onPersonalInfoChange, onSettingsChange);
-	const {portalContainer} = useShadowRoot();
 
 	const containerRef = useRef<HTMLDivElement>(null);
-	const templateManagerRef = useRef<HTMLDivElement>(null);
-	const templateManagerPanelRef = useRef<HTMLDivElement>(null);
-	const previewSettingsRef = useRef<HTMLDivElement>(null);
-	const previewSettingsPanelRef = useRef<HTMLDivElement>(null);
-	const moreMenuRef = useRef<HTMLDivElement>(null);
 
 	const [activeSection, setActiveSection] = useState<NavSection>(() => {
 		try {
@@ -233,41 +226,8 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		}
 		return 'preview';
 	});
-	const [templateManagerOpen, setTemplateManagerOpen] = useState(false);
-	const [previewSettingsOpen, setPreviewSettingsOpen] = useState(false);
-	const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+	const [panel, setPanel] = useState<HeaderPanel | null>(null);
 	const [expandedPreviewPluginIds, setExpandedPreviewPluginIds] = useState<PreviewRenderPluginId[]>([]);
-	const floatingPanelContainer = portalContainer ?? containerRef.current?.ownerDocument.body ?? null;
-	const renderFloatingPanel = (panel: React.ReactElement) =>
-		floatingPanelContainer ? createPortal(panel, floatingPanelContainer) : panel;
-	const getFloatingPanelStyle = (
-		anchorRef: React.RefObject<HTMLElement | null>,
-		preferredWidth: number
-	): React.CSSProperties => {
-		const viewportWidth = window.innerWidth;
-		const availableWidth = Math.max(240, viewportWidth - FLOATING_PANEL_MARGIN * 2);
-		const width = Math.min(preferredWidth, availableWidth);
-		const anchorRect = anchorRef.current?.getBoundingClientRect();
-		const maxTop = Math.max(FLOATING_PANEL_MARGIN, window.innerHeight - FLOATING_PANEL_MARGIN - 96);
-		const left = anchorRect
-			? clampNumber(
-				anchorRect.right - width,
-				FLOATING_PANEL_MARGIN,
-				Math.max(FLOATING_PANEL_MARGIN, viewportWidth - width - FLOATING_PANEL_MARGIN)
-			)
-			: Math.max(FLOATING_PANEL_MARGIN, viewportWidth - width - FLOATING_PANEL_MARGIN);
-		const top = anchorRect
-			? clampNumber(anchorRect.bottom + 8, FLOATING_PANEL_MARGIN, maxTop)
-			: FLOATING_PANEL_MARGIN;
-
-		return {
-			position: 'fixed',
-			top,
-			left,
-			width,
-			maxHeight: `calc(100vh - ${Math.round(top + FLOATING_PANEL_MARGIN)}px)`
-		};
-	};
 	const previewRenderPlugins = normalizePreviewRenderPlugins(
 		atomSettings.previewRenderPlugins ?? settings.previewRenderPlugins,
 		{
@@ -398,68 +358,9 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		};
 	}, [onWidthChange]);
 
-	useEffect(() => {
-		if (!templateManagerOpen) return;
-		const rafId = requestAnimationFrame(() => {
-			templateManagerRef.current?.focus();
-		});
-
-		return () => cancelAnimationFrame(rafId);
-	}, [templateManagerOpen]);
-
-	useEffect(() => {
-		if (!previewSettingsOpen) return;
-		const rafId = requestAnimationFrame(() => {
-			previewSettingsRef.current?.focus();
-		});
-
-		return () => cancelAnimationFrame(rafId);
-	}, [previewSettingsOpen]);
-
-	useEffect(() => {
-		if (!templateManagerOpen && !previewSettingsOpen) return;
-
-		const handlePointerDown = (event: PointerEvent) => {
-			const target = event.target as Node | null;
-			if (!target) return;
-			if (templateManagerRef.current?.contains(target)) return;
-			if (templateManagerPanelRef.current?.contains(target)) return;
-			if (previewSettingsRef.current?.contains(target)) return;
-			if (previewSettingsPanelRef.current?.contains(target)) return;
-
-			setTemplateManagerOpen(false);
-			setPreviewSettingsOpen(false);
-		};
-
-		const handleKeyDown = (event: KeyboardEvent) => {
-			if (event.key !== 'Escape') return;
-			setTemplateManagerOpen(false);
-			setPreviewSettingsOpen(false);
-		};
-
-		document.addEventListener('pointerdown', handlePointerDown, true);
-		window.addEventListener('keydown', handleKeyDown);
-
-		return () => {
-			document.removeEventListener('pointerdown', handlePointerDown, true);
-			window.removeEventListener('keydown', handleKeyDown);
-		};
-	}, [templateManagerOpen, previewSettingsOpen]);
-
-	useEffect(() => {
-		if (!moreMenuOpen) return;
-		const rafId = requestAnimationFrame(() => {
-			moreMenuRef.current?.focus();
-		});
-
-		return () => cancelAnimationFrame(rafId);
-	}, [moreMenuOpen]);
-
 	const handleSectionChange = useCallback((section: NavSection) => {
 		setActiveSection(section);
-		setTemplateManagerOpen(false);
-		setPreviewSettingsOpen(false);
-		setMoreMenuOpen(false);
+		setPanel(null);
 		try {
 			localStorage.setItem(TOOLBAR_SECTION_STORAGE_KEY, section);
 		} catch {
@@ -472,9 +373,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 			const section = (event as CustomEvent<{section?: string}>).detail?.section;
 			if (section === 'template-manager') {
 				handleSectionChange('preview');
-				setPreviewSettingsOpen(false);
-				setMoreMenuOpen(false);
-				setTemplateManagerOpen(true);
+				setPanel('templates');
 				return;
 			}
 			if (NAV_SECTIONS.includes(section as NavSection)) {
@@ -485,13 +384,6 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		window.addEventListener('lovpen-open-section', handleOpenSection);
 		return () => window.removeEventListener('lovpen-open-section', handleOpenSection);
 	}, [handleSectionChange]);
-
-	const handleMoreMenuBlur = (event: React.FocusEvent<HTMLDivElement>) => {
-		const nextTarget = event.relatedTarget;
-		if (!nextTarget || !event.currentTarget.contains(nextTarget as Node)) {
-			setMoreMenuOpen(false);
-		}
-	};
 
 	const handlePreviewSettingChange = (settingsUpdate: Parameters<typeof updateSettings>[0], shouldRender = false) => {
 		updateSettings(settingsUpdate);
@@ -556,379 +448,286 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		}, true);
 	};
 
-	const previewToolbarActions = (
-		<>
-			<div
-				ref={templateManagerRef}
-				tabIndex={-1}
-				className="relative outline-none"
-			>
-				<button
-					type="button"
-					onClick={() => {
-						setPreviewSettingsOpen(false);
-						setTemplateManagerOpen(open => !open);
-					}}
-					title="模板管理"
-					aria-label="模板管理"
-					className={`h-8 w-8 inline-flex items-center justify-center rounded-md border text-xs transition-colors ${
-						templateManagerOpen
-							? 'border-[#D97757] bg-[#D97757] text-white'
-							: 'border-[#E8E6DC] bg-white text-[#3d3d3d] hover:border-[#D97757]'
-					}`}
-				>
-					<LayoutTemplate className="size-4"/>
-				</button>
-				{templateManagerOpen && renderFloatingPanel(
-					<div
-						ref={templateManagerPanelRef}
-						className="z-[10000] overflow-y-auto rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] shadow-xl"
-						style={getFloatingPanelStyle(templateManagerRef, 380)}
-						onClick={(event) => event.stopPropagation()}
-					>
-						<div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E8E6DC] bg-[#F9F9F7] px-3 py-2">
-							<span className="text-sm font-semibold text-[#181818]">模板管理</span>
-							<button
-								type="button"
-								onClick={() => setTemplateManagerOpen(false)}
-								title="关闭"
-								className="p-1 rounded-md text-[#87867F] hover:bg-[#E8E6DC] hover:text-[#181818]"
-							>
-								<X className="h-4 w-4"/>
-							</button>
-						</div>
-						<div className="p-3">
-							<TemplateKitSelector
-								settings={settings}
-								onSettingsChange={onSettingsChange}
-								onTemplateChange={onTemplateChange}
-								onThemeChange={onThemeChange}
-								onHighlightChange={onHighlightChange}
-								onThemeColorToggle={onThemeColorToggle}
-								onThemeColorChange={onThemeColorChange}
-							/>
-						</div>
-					</div>
-				)}
-			</div>
-				<div
-					ref={previewSettingsRef}
-					tabIndex={-1}
-					className="relative outline-none"
-				>
-				<button
-					type="button"
-					onClick={() => {
-						setTemplateManagerOpen(false);
-						setPreviewSettingsOpen(open => !open);
-					}}
-					title="预览设置"
-					aria-label="预览设置"
-					className={`h-8 w-8 inline-flex items-center justify-center rounded-md border text-xs transition-colors ${
-						previewSettingsOpen
-							? 'border-[#D97757] bg-[#D97757] text-white'
-							: 'border-[#E8E6DC] bg-white text-[#3d3d3d] hover:border-[#D97757]'
-					}`}
-					>
-						<SlidersHorizontal className="size-4"/>
-					</button>
-					{previewSettingsOpen && renderFloatingPanel(
-						<div
-							ref={previewSettingsPanelRef}
-							className="z-[10000] overflow-y-auto rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] shadow-xl"
-							style={getFloatingPanelStyle(previewSettingsRef, 320)}
-						>
-							<div className="flex items-center justify-between border-b border-[#E8E6DC] px-3 py-2">
-								<span className="text-sm font-semibold text-[#181818]">渲染相关插件配置</span>
+	const templates = panel === 'templates' && (
+		<div className="p-3">
+			<TemplateKitSelector
+				settings={settings}
+				onSettingsChange={onSettingsChange}
+				onTemplateChange={onTemplateChange}
+				onThemeChange={onThemeChange}
+				onHighlightChange={onHighlightChange}
+				onThemeColorToggle={onThemeColorToggle}
+				onThemeColorChange={onThemeColorChange}
+			/>
+		</div>
+	);
+
+	const previewSettings = panel === 'settings' && (
+		<div className="space-y-2 p-3">
+			{previewRenderPlugins.map((plugin, index) => {
+				const meta = previewRenderPluginMeta[plugin.id];
+				const Icon = meta.icon;
+				const isFirst = index === 0;
+				const isLast = index === previewRenderPlugins.length - 1;
+				const expanded = expandedPreviewPluginIds.includes(plugin.id);
+				const hasDetails = plugin.id === 'image-manager' || plugin.id === 'heading-numbering' || plugin.id === 'toc' || plugin.id === 'link-footnotes';
+				return (
+					<div key={plugin.id} className="rounded-md border border-[#E8E6DC] bg-white">
+						<div className="flex items-center gap-2 p-2">
+							<div className="flex flex-col gap-0.5">
 								<button
 									type="button"
-									onClick={() => setPreviewSettingsOpen(false)}
-								title="关闭"
-								className="p-1 rounded-md text-[#87867F] hover:bg-[#E8E6DC] hover:text-[#181818]"
-							>
-								<X className="h-4 w-4"/>
+									disabled={isFirst}
+									onClick={() => handlePreviewPluginMove(plugin.id, -1)}
+									title="上移"
+									className="flex h-5 w-5 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818] disabled:cursor-not-allowed disabled:opacity-35"
+								>
+									<ArrowUp className="h-3 w-3"/>
+								</button>
+								<button
+									type="button"
+									disabled={isLast}
+									onClick={() => handlePreviewPluginMove(plugin.id, 1)}
+									title="下移"
+									className="flex h-5 w-5 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818] disabled:cursor-not-allowed disabled:opacity-35"
+								>
+									<ArrowDown className="h-3 w-3"/>
 								</button>
 							</div>
-							<div className="divide-y divide-[#E8E6DC]">
-								<div className="space-y-2 px-3 py-3">
+							<div className="w-7 h-7 rounded-md flex shrink-0 items-center justify-center text-white" style={{backgroundColor: meta.color}}>
+								<Icon className="h-4 w-4"/>
+							</div>
+							<button
+								type="button"
+								onClick={() => hasDetails && togglePreviewPluginExpanded(plugin.id)}
+								disabled={!hasDetails}
+								className="min-w-0 flex-1 text-left disabled:cursor-default"
+							>
+								<span className="block truncate text-sm text-[#181818]">{meta.label}</span>
+								<span className="block truncate text-xs text-[#87867F]">{meta.description}</span>
+							</button>
+							{hasDetails && (
+								<button
+									type="button"
+									onClick={() => togglePreviewPluginExpanded(plugin.id)}
+									title={expanded ? '收起' : '展开'}
+									className="flex h-7 w-7 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818]"
+								>
+									{expanded ? <ChevronDown className="h-3.5 w-3.5"/> : <ChevronRight className="h-3.5 w-3.5"/>}
+								</button>
+							)}
+							<Switch
+								checked={plugin.enabled}
+								onCheckedChange={(checked) => handlePreviewPluginToggle(plugin.id, checked)}
+							/>
+						</div>
+						{plugin.id === 'toc' && plugin.enabled && expanded && (
+							<div className="space-y-3 border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
+								<div className="grid grid-cols-[72px_1fr] items-start gap-2">
+									<span className="pt-1.5 text-xs text-[#87867F]">开头内容</span>
 									<div className="space-y-2">
-										{previewRenderPlugins.map((plugin, index) => {
-											const meta = previewRenderPluginMeta[plugin.id];
-											const Icon = meta.icon;
-											const isFirst = index === 0;
-											const isLast = index === previewRenderPlugins.length - 1;
-											const expanded = expandedPreviewPluginIds.includes(plugin.id);
-											const hasDetails = plugin.id === 'image-manager' || plugin.id === 'heading-numbering' || plugin.id === 'toc' || plugin.id === 'link-footnotes';
-										return (
-											<div key={plugin.id} className="rounded-md border border-[#E8E6DC] bg-white">
-												<div className="flex items-center gap-2 p-2">
-													<div className="flex flex-col gap-0.5">
-														<button
-															type="button"
-															disabled={isFirst}
-															onClick={() => handlePreviewPluginMove(plugin.id, -1)}
-															title="上移"
-															className="flex h-5 w-5 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818] disabled:cursor-not-allowed disabled:opacity-35"
-														>
-															<ArrowUp className="h-3 w-3"/>
-														</button>
-														<button
-															type="button"
-															disabled={isLast}
-															onClick={() => handlePreviewPluginMove(plugin.id, 1)}
-															title="下移"
-															className="flex h-5 w-5 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818] disabled:cursor-not-allowed disabled:opacity-35"
-														>
-															<ArrowDown className="h-3 w-3"/>
-														</button>
-													</div>
-													<div className="w-7 h-7 rounded-md flex shrink-0 items-center justify-center text-white" style={{backgroundColor: meta.color}}>
-														<Icon className="h-4 w-4"/>
-													</div>
+										<input
+											value={tocTitle}
+											onChange={(event) => handlePreviewSettingChange({tocTitle: event.target.value}, true)}
+											className="h-7 w-full rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
+										/>
+										<div className="flex flex-wrap gap-1">
+											{tocTitlePresetOptions.map((preset) => {
+												const active = tocTitle === preset;
+												return (
 													<button
+														key={preset}
 														type="button"
-														onClick={() => hasDetails && togglePreviewPluginExpanded(plugin.id)}
-														disabled={!hasDetails}
-														className="min-w-0 flex-1 text-left disabled:cursor-default"
+														onClick={() => handlePreviewSettingChange({tocTitle: preset}, true)}
+														className={`min-h-6 rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors ${
+															active
+																? 'border-[#D97757] bg-white text-[#181818]'
+																: 'border-[#E8E6DC] bg-white text-[#87867F] hover:border-[#D97757] hover:text-[#181818]'
+														}`}
 													>
-														<span className="block truncate text-sm text-[#181818]">{meta.label}</span>
-														<span className="block truncate text-xs text-[#87867F]">{meta.description}</span>
+														{preset}
 													</button>
-													{hasDetails && (
-														<button
-															type="button"
-															onClick={() => togglePreviewPluginExpanded(plugin.id)}
-															title={expanded ? '收起' : '展开'}
-															className="flex h-7 w-7 items-center justify-center rounded text-[#87867F] hover:bg-[#F2F0EA] hover:text-[#181818]"
-														>
-															{expanded ? <ChevronDown className="h-3.5 w-3.5"/> : <ChevronRight className="h-3.5 w-3.5"/>}
-														</button>
-													)}
-													<Switch
-														checked={plugin.enabled}
-														onCheckedChange={(checked) => handlePreviewPluginToggle(plugin.id, checked)}
-													/>
-												</div>
-												{plugin.id === 'toc' && plugin.enabled && expanded && (
-													<div className="space-y-3 border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
-														<div className="grid grid-cols-[72px_1fr] items-start gap-2">
-															<span className="pt-1.5 text-xs text-[#87867F]">开头内容</span>
-															<div className="space-y-2">
-																<input
-																	value={tocTitle}
-																	onChange={(event) => handlePreviewSettingChange({tocTitle: event.target.value}, true)}
-																	className="h-7 w-full rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
-																/>
-																<div className="flex flex-wrap gap-1">
-																	{tocTitlePresetOptions.map((preset) => {
-																		const active = tocTitle === preset;
-																		return (
-																			<button
-																				key={preset}
-																				type="button"
-																				onClick={() => handlePreviewSettingChange({tocTitle: preset}, true)}
-																				className={`min-h-6 rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors ${
-																					active
-																						? 'border-[#D97757] bg-white text-[#181818]'
-																						: 'border-[#E8E6DC] bg-white text-[#87867F] hover:border-[#D97757] hover:text-[#181818]'
-																				}`}
-																			>
-																				{preset}
-																			</button>
-																		);
-																	})}
-																</div>
-															</div>
-														</div>
-														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
-															<span className="text-xs text-[#87867F]">插入位置</span>
-															<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
-																{tocInsertionPositionOptions.map((option) => {
-																	const active = tocInsertionPosition === option.value;
-																	return (
-																		<button
-																			key={option.value}
-																			type="button"
-																			aria-pressed={active}
-																			onClick={() => handlePreviewSettingChange({tocInsertionPosition: option.value}, true)}
-																			className={`h-7 rounded-[5px] text-xs transition-colors ${
-																				active
-																					? 'bg-white text-[#181818] shadow-sm'
-																					: 'text-[#87867F] hover:text-[#181818]'
-																			}`}
-																		>
-																			{option.label}
-																		</button>
-																	);
-																})}
-															</div>
-														</div>
-														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
-															<span className="text-xs text-[#87867F]">渲染形式</span>
-															<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
-																{tocRenderModeOptions.map((option) => {
-																	const active = tocRenderMode === option.value;
-																	return (
-																		<button
-																			key={option.value}
-																			type="button"
-																			onClick={() => handlePreviewSettingChange({tocRenderMode: option.value}, true)}
-																			className={`h-7 rounded-[5px] text-xs transition-colors ${
-																				active
-																					? 'bg-white text-[#181818] shadow-sm'
-																					: 'text-[#87867F] hover:text-[#181818]'
-																			}`}
-																		>
-																			{option.label}
-																		</button>
-																	);
-																})}
-															</div>
-														</div>
-														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
-															<span className="text-xs text-[#87867F]">序号形式</span>
-															<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
-																{tocMarkerStyleOptions.map((option) => {
-																	const active = tocMarkerStyle === option.value;
-																	return (
-																		<button
-																			key={option.value}
-																			type="button"
-																			onClick={() => handlePreviewSettingChange({tocMarkerStyle: option.value}, true)}
-																			className={`h-7 rounded-[5px] text-xs transition-colors ${
-																				active
-																					? 'bg-white text-[#181818] shadow-sm'
-																					: 'text-[#87867F] hover:text-[#181818]'
-																			}`}
-																		>
-																			{option.label}
-																		</button>
-																	);
-																})}
-															</div>
-														</div>
-														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
-															<span className="text-xs text-[#87867F]">级别</span>
-															<div className="flex items-center gap-2">
-																<select
-																	value={tocMinLevel}
-																	onChange={(event) => handleTocMinLevelChange(event.target.value)}
-																	className="h-7 flex-1 rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
-																>
-																	{tocLevelOptions.map((level) => (
-																		<option key={level} value={level}>H{level}</option>
-																	))}
-																</select>
-																<span className="text-xs text-[#87867F]">到</span>
-																<select
-																	value={tocMaxLevel}
-																	onChange={(event) => handleTocMaxLevelChange(event.target.value)}
-																	className="h-7 flex-1 rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
-																>
-																	{tocLevelOptions.map((level) => (
-																		<option key={level} value={level}>H{level}</option>
-																	))}
-																</select>
-															</div>
-														</div>
-													</div>
-												)}
-												{plugin.id === 'heading-numbering' && plugin.enabled && expanded && (
-													<div className="space-y-3 border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
-														<div className="grid grid-cols-[72px_1fr] items-start gap-2">
-															<span className="pt-2 text-xs text-[#87867F]">编号样式</span>
-															<div className="grid grid-cols-2 gap-1">
-																{headingNumberStyleOptions.map((option) => {
-																	const active = headingNumberStyle === option.value;
-																	return (
-																		<button
-																			key={option.value}
-																			type="button"
-																			aria-pressed={active}
-																			onClick={() => handlePreviewSettingChange({headingNumberStyle: option.value}, true)}
-																			className={`rounded-md border px-2 py-1.5 text-left transition-colors ${
-																				active
-																					? 'border-[#D97757] bg-white text-[#181818] shadow-sm'
-																					: 'border-[#E8E6DC] bg-white text-[#87867F] hover:border-[#D97757] hover:text-[#181818]'
-																			}`}
-																		>
-																			<span className="block text-xs font-medium">{option.label}</span>
-																			<span className="mt-0.5 block truncate text-[10px]">{option.example}</span>
-																		</button>
-																	);
-																})}
-															</div>
-														</div>
-														<div className="grid grid-cols-[72px_1fr] items-center gap-2">
-															<span className="text-xs text-[#87867F]">应用于</span>
-															<select
-																value={headingNumberLevel}
-																onChange={(event) => handlePreviewSettingChange({headingNumberLevel: Number(event.target.value)}, true)}
-																className="h-7 w-full rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
-															>
-																{tocLevelOptions.map((level) => (
-																	<option key={level} value={level}>H{level} 标题</option>
-																))}
-															</select>
-														</div>
-														<p className="text-[11px] leading-relaxed text-[#87867F]">
-															只调整最终排版，不修改 Markdown 原文。
-														</p>
-													</div>
-												)}
-												{plugin.id === 'image-manager' && plugin.enabled && expanded && (
-													<div className="border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
-														<div className="flex items-center justify-between gap-3">
-															<div className="min-w-0">
-																<div className="text-xs text-[#181818]">启用 caption</div>
-																<div className="mt-0.5 truncate text-[11px] text-[#87867F]">使用图片 alt 生成说明</div>
-															</div>
-															<Switch
-																checked={enableImageCaption}
-																onCheckedChange={(checked) => handlePreviewSettingChange({enableImageCaption: checked}, true)}
-															/>
-														</div>
-													</div>
-												)}
-												{plugin.id === 'link-footnotes' && plugin.enabled && expanded && (
-													<div className="border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
-														<div className="flex items-center justify-between gap-3">
-															<div className="min-w-0">
-																<div className="text-xs text-[#181818]">跳过站内锚点</div>
-																<div className="mt-0.5 truncate text-[11px] text-[#87867F]">保留 href="#..." 的链接</div>
-															</div>
-															<Switch
-																checked={linkFootnotesSkipInternalAnchors}
-																onCheckedChange={(checked) => handlePreviewSettingChange({linkFootnotesSkipInternalAnchors: checked}, true)}
-															/>
-														</div>
-													</div>
-												)}
-											</div>
-										);
-									})}
+												);
+											})}
+										</div>
+									</div>
+								</div>
+								<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+									<span className="text-xs text-[#87867F]">插入位置</span>
+									<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
+										{tocInsertionPositionOptions.map((option) => {
+											const active = tocInsertionPosition === option.value;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													aria-pressed={active}
+													onClick={() => handlePreviewSettingChange({tocInsertionPosition: option.value}, true)}
+													className={`h-7 rounded-[5px] text-xs transition-colors ${
+														active
+															? 'bg-white text-[#181818] shadow-sm'
+															: 'text-[#87867F] hover:text-[#181818]'
+													}`}
+												>
+													{option.label}
+												</button>
+											);
+										})}
+									</div>
+								</div>
+								<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+									<span className="text-xs text-[#87867F]">渲染形式</span>
+									<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
+										{tocRenderModeOptions.map((option) => {
+											const active = tocRenderMode === option.value;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													onClick={() => handlePreviewSettingChange({tocRenderMode: option.value}, true)}
+													className={`h-7 rounded-[5px] text-xs transition-colors ${
+														active
+															? 'bg-white text-[#181818] shadow-sm'
+															: 'text-[#87867F] hover:text-[#181818]'
+													}`}
+												>
+													{option.label}
+												</button>
+											);
+										})}
+									</div>
+								</div>
+								<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+									<span className="text-xs text-[#87867F]">序号形式</span>
+									<div className="grid grid-cols-2 gap-0.5 rounded-md border border-[#E8E6DC] bg-[#F2F0EA] p-0.5">
+										{tocMarkerStyleOptions.map((option) => {
+											const active = tocMarkerStyle === option.value;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													onClick={() => handlePreviewSettingChange({tocMarkerStyle: option.value}, true)}
+													className={`h-7 rounded-[5px] text-xs transition-colors ${
+														active
+															? 'bg-white text-[#181818] shadow-sm'
+															: 'text-[#87867F] hover:text-[#181818]'
+													}`}
+												>
+													{option.label}
+												</button>
+											);
+										})}
+									</div>
+								</div>
+								<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+									<span className="text-xs text-[#87867F]">级别</span>
+									<div className="flex items-center gap-2">
+										<select
+											value={tocMinLevel}
+											onChange={(event) => handleTocMinLevelChange(event.target.value)}
+											className="h-7 flex-1 rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
+										>
+											{tocLevelOptions.map((level) => (
+												<option key={level} value={level}>H{level}</option>
+											))}
+										</select>
+										<span className="text-xs text-[#87867F]">到</span>
+										<select
+											value={tocMaxLevel}
+											onChange={(event) => handleTocMaxLevelChange(event.target.value)}
+											className="h-7 flex-1 rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
+										>
+											{tocLevelOptions.map((level) => (
+												<option key={level} value={level}>H{level}</option>
+											))}
+										</select>
+									</div>
 								</div>
 							</div>
-						</div>
+						)}
+						{plugin.id === 'heading-numbering' && plugin.enabled && expanded && (
+							<div className="space-y-3 border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
+								<div className="grid grid-cols-[72px_1fr] items-start gap-2">
+									<span className="pt-2 text-xs text-[#87867F]">编号样式</span>
+									<div className="grid grid-cols-2 gap-1">
+										{headingNumberStyleOptions.map((option) => {
+											const active = headingNumberStyle === option.value;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													aria-pressed={active}
+													onClick={() => handlePreviewSettingChange({headingNumberStyle: option.value}, true)}
+													className={`rounded-md border px-2 py-1.5 text-left transition-colors ${
+														active
+															? 'border-[#D97757] bg-white text-[#181818] shadow-sm'
+															: 'border-[#E8E6DC] bg-white text-[#87867F] hover:border-[#D97757] hover:text-[#181818]'
+													}`}
+												>
+													<span className="block text-xs font-medium">{option.label}</span>
+													<span className="mt-0.5 block truncate text-[10px]">{option.example}</span>
+												</button>
+											);
+										})}
+									</div>
+								</div>
+								<div className="grid grid-cols-[72px_1fr] items-center gap-2">
+									<span className="text-xs text-[#87867F]">应用于</span>
+									<select
+										value={headingNumberLevel}
+										onChange={(event) => handlePreviewSettingChange({headingNumberLevel: Number(event.target.value)}, true)}
+										className="h-7 w-full rounded-md border border-[#E8E6DC] bg-white px-2 text-xs text-[#181818] outline-none focus:border-[#D97757]"
+									>
+										{tocLevelOptions.map((level) => (
+											<option key={level} value={level}>H{level} 标题</option>
+										))}
+									</select>
+								</div>
+								<p className="text-[11px] leading-relaxed text-[#87867F]">
+									只调整最终排版，不修改 Markdown 原文。
+								</p>
+							</div>
+						)}
+						{plugin.id === 'image-manager' && plugin.enabled && expanded && (
+							<div className="border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
+								<div className="flex items-center justify-between gap-3">
+									<div className="min-w-0">
+										<div className="text-xs text-[#181818]">启用 caption</div>
+										<div className="mt-0.5 truncate text-[11px] text-[#87867F]">使用图片 alt 生成说明</div>
+									</div>
+									<Switch
+										checked={enableImageCaption}
+										onCheckedChange={(checked) => handlePreviewSettingChange({enableImageCaption: checked}, true)}
+									/>
+								</div>
+							</div>
+						)}
+						{plugin.id === 'link-footnotes' && plugin.enabled && expanded && (
+							<div className="border-t border-[#E8E6DC] bg-[#F9F9F7] px-2 py-3">
+								<div className="flex items-center justify-between gap-3">
+									<div className="min-w-0">
+										<div className="text-xs text-[#181818]">跳过站内锚点</div>
+										<div className="mt-0.5 truncate text-[11px] text-[#87867F]">保留 href="#..." 的链接</div>
+									</div>
+									<Switch
+										checked={linkFootnotesSkipInternalAnchors}
+										onCheckedChange={(checked) => handlePreviewSettingChange({linkFootnotesSkipInternalAnchors: checked}, true)}
+									/>
+								</div>
+							</div>
+						)}
 					</div>
-				)}
-			</div>
-			<CopySplitButton
-				iconOnly
-				onCopy={(option: CopyOption) => {
-					console.log('🎯 [LovpenReact] onCopy called with option:', option, 'id:', option.id);
-					onCopy(option.id);
-				}}
-			>
-				<CopySplitButtonOption option={copyOptions.wechat}/>
-				<CopySplitButtonOption option={copyOptions.html}/>
-				<CopySplitButtonOption option={copyOptions.image}/>
-				<CopySplitButtonOption option={copyOptions.zhihu}/>
-				<CopySplitButtonOption option={copyOptions.xiaohongshu}/>
-				<CopySplitButtonOption option={copyOptions.pdf}/>
-				<CopySplitButtonOption option={copyOptions.arxiv}/>
-			</CopySplitButton>
-		</>
+				);
+			})}
+		</div>
+	);
+
+	const copyButton = (
+		<CopySplitButton onCopy={option => onCopy(option.id)}>
+			{Object.values(copyOptions).map(option => (
+				<CopySplitButtonOption key={option.id} option={option}/>
+			))}
+		</CopySplitButton>
 	);
 
 	const previewContent = (
@@ -965,13 +764,39 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 		</div>
 	);
 
-	const isSecondarySectionActive = secondaryHeaderNavItems.some(item => item.key === activeSection);
+	const panelTitle = panel === 'templates' ? '模板管理' : panel === 'settings' ? '预览设置' : '更多';
+	const menuButton = 'flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] hover:bg-accent focus-visible:bg-accent focus-visible:outline-none aria-[current=page]:bg-primary/10';
+	const moreMenu = (
+		<div className="p-1">
+			{activeSection === 'preview' && (
+				<>
+					<button type="button" className={menuButton} onClick={() => setPanel('templates')}>
+						<LayoutTemplate className="size-4 text-muted-foreground"/>模板管理
+					</button>
+					<button type="button" className={menuButton} onClick={() => setPanel('settings')}>
+						<SlidersHorizontal className="size-4 text-muted-foreground"/>预览设置
+					</button>
+					<hr className="my-1 border-border"/>
+				</>
+			)}
+			{secondaryHeaderNavItems.map(({key, label, icon: Icon}) => (
+				<button key={key} type="button" className={menuButton}
+					aria-current={activeSection === key ? 'page' : undefined}
+					onClick={() => handleSectionChange(key)}>
+					<Icon className="size-4 text-muted-foreground"/>
+					{label}
+					{key === 'plugins' && plugins.length > 0 && (
+						<span className="ml-auto text-xs text-muted-foreground">{plugins.length}</span>
+					)}
+				</button>
+			))}
+		</div>
+	);
 	const activeSecondaryHeaderNavItem = secondaryHeaderNavItems.find(item => item.key === activeSection);
 
 	const appHeader = (
-		<header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-[#E8E6DC] bg-[#F9F9F7]/95 px-1.5 py-1 backdrop-blur-xl">
-			{/* The split pane can be narrow even in a wide window. Measure the space left by the actions. */}
-			<div className="@container/nav flex min-w-36 flex-1 items-center gap-1.5">
+		<header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 border-b border-[#E8E6DC] bg-[#F9F9F7] px-2">
+			<div className="@container/nav flex min-w-28 flex-1 items-center gap-3">
 				{showAppIdentity && (
 					<>
 						<div className="hidden shrink-0 items-center gap-2 pr-1 @[32rem]/nav:flex">
@@ -986,98 +811,61 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 						<div className="hidden h-5 w-px shrink-0 bg-[#E8E6DC] @[32rem]/nav:block"/>
 					</>
 				)}
-				<nav
-					aria-label="主视图"
-					className="flex flex-shrink-0 items-center gap-0.5 rounded-lg border border-[#E8E6DC] bg-white/80 p-0.5"
-				>
-					{primaryHeaderNavItems.map(({key, label, icon: Icon}) => {
-						const isActive = activeSection === key;
-						return (
-							<button
-								key={key}
-								type="button"
-								onClick={() => handleSectionChange(key)}
-								title={label}
-								aria-label={label}
-								aria-current={isActive ? 'page' : undefined}
-								className={`relative inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors @[14rem]/nav:px-2 ${
-									isActive
-										? 'bg-[#CC785C] text-white shadow-sm'
-										: 'text-[#3d3d3d] hover:bg-[#F2F0EA]'
-								}`}
-							>
-								<Icon className="size-3.5 @[13rem]/nav:hidden @[18rem]/nav:block"/>
-								<span className="hidden whitespace-nowrap @[13rem]/nav:inline">{label}</span>
-							</button>
-						);
-					})}
-				</nav>
-				<div
-					ref={moreMenuRef}
-					tabIndex={-1}
-					onBlur={handleMoreMenuBlur}
-					className="relative flex-shrink-0 outline-none"
-				>
-					<button
-						type="button"
-						onClick={() => {
-							setTemplateManagerOpen(false);
-							setPreviewSettingsOpen(false);
-							setMoreMenuOpen(open => !open);
-						}}
-						title={activeSecondaryHeaderNavItem?.label || '更多'}
-						aria-label="更多"
-						aria-expanded={moreMenuOpen}
-						className={`flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors @[22rem]/nav:px-2 ${
-							moreMenuOpen || isSecondarySectionActive
-								? 'border-[#CC785C] bg-[#CC785C] text-white shadow-sm'
-								: 'border-[#E8E6DC] bg-white/80 text-[#3d3d3d] hover:bg-white'
-						}`}
-					>
-						<MoreHorizontal className="size-4"/>
-						<span className="hidden whitespace-nowrap @[22rem]/nav:inline">
-							{activeSecondaryHeaderNavItem?.label || '更多'}
-						</span>
-					</button>
-					{moreMenuOpen && (
-						<div
-							className="absolute -right-8 top-10 z-50 w-44 rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] p-1.5 shadow-xl @[13rem]/nav:right-0"
-							onClick={(event) => event.stopPropagation()}
+				<nav aria-label="主视图" className="flex items-center gap-1 @[12rem]/nav:gap-3">
+					{primaryHeaderNavItems.map(({key, label, shortLabel}) => (
+						<button
+							key={key}
+							type="button"
+							onClick={() => handleSectionChange(key)}
+							aria-label={label}
+							aria-current={activeSection === key ? 'page' : undefined}
+							className="relative inline-flex h-11 min-w-8 items-center justify-center whitespace-nowrap rounded-sm px-1 text-[13px] text-foreground/60 transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-1 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:bg-primary"
 						>
-							{secondaryHeaderNavItems.map(({key, label, icon: Icon}) => {
-								const isActive = activeSection === key;
-								return (
-									<button
-										key={key}
-										type="button"
-										onClick={() => handleSectionChange(key)}
-										className={`flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors ${
-											isActive
-												? 'bg-[#CC785C] text-white'
-												: 'text-[#3d3d3d] hover:bg-[#E8E6DC]/80'
-										}`}
-									>
-										<Icon className="h-3.5 w-3.5 flex-shrink-0"/>
-										<span className="min-w-0 flex-1 truncate">{label}</span>
-										{key === 'plugins' && plugins.length > 0 && (
-											<span className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
-												isActive ? 'bg-white/25 text-white' : 'bg-[#E8E6DC] text-[#87867F]'
-											}`}>
-												{plugins.length}
-											</span>
-										)}
-									</button>
-								);
-							})}
-						</div>
+							<span className="hidden @[10.5rem]/nav:inline">{label}</span>
+							<span className="@[10.5rem]/nav:hidden">{shortLabel}</span>
+						</button>
+					))}
+				</nav>
+			</div>
+			<div className="ml-auto flex shrink-0 items-center gap-1">
+				<div className="flex w-19 justify-end">
+					{activeSection === 'preview' ? copyButton : activeSecondaryHeaderNavItem && (
+						<span className="text-xs font-medium text-foreground">{activeSecondaryHeaderNavItem.label}</span>
 					)}
 				</div>
-			</div>
-			<div className="ml-auto flex shrink-0 items-center gap-1.5">
-				{/* Reserve four 8-unit buttons and two 1.5-unit gaps so switching views never shifts the tabs. */}
-				<div className="flex items-center gap-1.5 empty:w-35">
-					{activeSection === 'preview' && previewToolbarActions}
-				</div>
+				<Popover open={panel !== null} onOpenChange={open => setPanel(open ? 'more' : null)}>
+					<PopoverTrigger asChild>
+						<button type="button" aria-label="更多" title="更多"
+							className="inline-flex size-8 items-center justify-center rounded-md text-foreground/65 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent">
+							<MoreHorizontal className="size-4.5"/>
+						</button>
+					</PopoverTrigger>
+					<PopoverContent
+						align="end"
+						sideOffset={8}
+						collisionPadding={10}
+						aria-label={panelTitle}
+						className="z-[10000] max-h-[var(--radix-popover-content-available-height)] max-w-[calc(100vw-20px)] overflow-y-auto rounded-lg p-0"
+						style={{width: panel === 'templates' ? 380 : panel === 'settings' ? 320 : 184}}
+					>
+						{panel === 'more' ? moreMenu : panel && (
+							<>
+								<div className="sticky top-0 z-10 flex items-center gap-1 border-b bg-popover p-2">
+									<button type="button" aria-label="返回更多" autoFocus onClick={() => setPanel('more')}
+										className="rounded-md p-1.5 hover:bg-accent">
+										<ChevronLeft className="size-4"/>
+									</button>
+									<span className="flex-1 text-sm font-medium">{panelTitle}</span>
+									<button type="button" aria-label="关闭" title="关闭" onClick={() => setPanel(null)}
+										className="rounded-md p-1.5 text-muted-foreground hover:bg-accent">
+										<X className="size-4"/>
+									</button>
+								</div>
+								{panel === 'templates' ? templates : previewSettings}
+							</>
+						)}
+					</PopoverContent>
+				</Popover>
 				{showAppIdentity && (
 					<button
 						type="button"

@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {Copy, Download, type LucideIcon} from 'lucide-react';
+import type {LucideIcon} from 'lucide-react';
 import {Button} from './button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select';
 
@@ -17,7 +17,6 @@ interface CopySplitButtonProps {
 	children: React.ReactElement<CopySplitButtonOptionProps>[];
 	currentOption?: CopyOption;
 	className?: string;
-	iconOnly?: boolean;
 }
 
 export interface CopySplitButtonOptionProps {
@@ -55,8 +54,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	onCopy,
 	children,
 	currentOption,
-	className = '',
-	iconOnly = false
+	className = ''
 }) => {
 	const options = children.map(child => child.props.option);
 	const [selectedOption, setSelectedOption] = useState<CopyOption>(currentOption || options[0]);
@@ -67,7 +65,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	};
 
 	const isExportOption = EXPORT_OPTION_IDS.has(selectedOption.id);
-	const ActionIcon = isExportOption ? Download : Copy;
+	const actionLabel = isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`;
 
 	const handleValueChange = (value: string) => {
 		console.log('🎯 [CopySplitButton] Dropdown value changed to:', value);
@@ -85,21 +83,17 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	};
 
 	return (
-		<div className={`flex ${className}`}>
+		<div className={`flex items-center rounded-md bg-primary/10 text-foreground ${className}`}>
 			{/* 主复制按钮 */}
 			<Button
 				onClick={handleMainClick}
-				size={iconOnly ? 'icon-sm' : 'sm'}
-				variant="outline"
-				className="rounded-r-none border-[#E8E6DC] bg-white text-[#3d3d3d] shadow-none hover:border-[#D97757] hover:bg-[#F2F0EA]"
-				title={isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
+				size="sm"
+				variant="ghost"
+				className="w-12 rounded-r-none px-0 pl-1 text-[13px] hover:bg-primary/10"
+				title={actionLabel}
+				aria-label={actionLabel}
 			>
-				<ActionIcon className="size-4" aria-hidden/>
-				{iconOnly ? (
-					<span className="sr-only">{isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
-				) : (
-					isExportOption ? '导出' : '复制'
-				)}
+				{isExportOption ? '导出' : '复制'}
 			</Button>
 
 			{/* Select 下拉菜单 */}
@@ -108,7 +102,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 					size="sm"
 					title="选择复制格式"
 					aria-label="选择复制格式"
-					className="w-8 justify-center gap-0 rounded-l-none border-l-0 border-[#E8E6DC] bg-white px-0 text-[#3d3d3d] shadow-none hover:bg-[#F2F0EA] [&>svg]:opacity-100"
+					className="w-7 justify-center gap-0 rounded-l-none border-0 bg-transparent px-0 pr-1 shadow-none hover:bg-primary/10 [&>svg]:size-3.5 [&>svg]:opacity-75"
 				>
 					<SelectValue/>
 				</SelectTrigger>
