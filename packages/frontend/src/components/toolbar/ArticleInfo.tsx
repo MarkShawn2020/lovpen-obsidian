@@ -1,5 +1,5 @@
-import React, {useEffect, useState} from 'react';
-import {useAtom} from 'jotai';
+import React, {useState} from 'react';
+import {useAtomValue, useStore} from 'jotai';
 import {Button} from '../ui/button';
 import {AvatarConfig, ViteReactSettings} from '../../types';
 import {logger} from '../../../../shared/src/logger';
@@ -62,12 +62,15 @@ export const ArticleInfo: React.FC<ArticleInfoProps> = ({
 														}) => {
 	const [isAIGenerating, setIsAIGenerating] = useState(false);
 	const [isCustomPromptModalOpen, setIsCustomPromptModalOpen] = useState(false);
-	const [articleInfo, setArticleInfo] = useAtom(articleInfoAtom);
+	const articleInfo = useAtomValue(articleInfoAtom);
+	const store = useStore();
 
-	// 当文章信息变化时通知父组件
-	useEffect(() => {
-		onInfoChange(articleInfo);
-	}, [articleInfo, onInfoChange]);
+	// Restoring a document also writes this atom. Only edits should flow back to the parent.
+	const setArticleInfo = (update: React.SetStateAction<ArticleInfoData>) => {
+		const next = typeof update === 'function' ? update(store.get(articleInfoAtom)) : update;
+		store.set(articleInfoAtom, next);
+		onInfoChange(next);
+	};
 
 	const handleInputChange = (field: keyof ArticleInfoData, value: string) => {
 		setArticleInfo(prev => ({
