@@ -1074,9 +1074,9 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 				</div>
 			</div>
 			<div className="ml-auto flex shrink-0 items-center gap-1.5">
-				{/* Keep the tab positions stable when another view hides the preview tools. */}
-				<div className={`flex items-center gap-1.5 ${activeSection === 'preview' ? '' : 'invisible'}`}>
-					{previewToolbarActions}
+				{/* Reserve four 8-unit buttons and two 1.5-unit gaps so switching views never shifts the tabs. */}
+				<div className="flex items-center gap-1.5 empty:w-35">
+					{activeSection === 'preview' && previewToolbarActions}
 				</div>
 				{showAppIdentity && (
 					<button
