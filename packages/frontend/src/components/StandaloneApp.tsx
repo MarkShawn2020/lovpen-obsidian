@@ -3644,9 +3644,7 @@ export const StandaloneApp: React.FC = () => {
 										}}
 										onUpdateCSSVariables={() => undefined}
 										onExpandedSectionsChange={(sections) => updateSettings({expandedAccordionSections: sections})}
-										onArticleInfoChange={(info) => {
-											setArticleInfo(info);
-										}}
+										onArticleInfoChange={setArticleInfo}
 										onPersonalInfoChange={(info) => {
 											setPersonalInfo(info);
 											updateSettings({personalInfo: info});
