@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import type {LucideIcon} from 'lucide-react';
 import {Button} from './button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select';
 
@@ -6,7 +7,7 @@ export interface CopyOption {
 	id: string;
 	name: string;
 	description: string;
-	icon: string;
+	icon: LucideIcon;
 }
 
 const EXPORT_OPTION_IDS = new Set(['pdf', 'arxiv']);
@@ -34,7 +35,7 @@ export const CopySplitButtonOption: React.FC<CopySplitButtonOptionProps> = ({
 }) => (
 	<SelectItem value={option.id} onPointerUp={onPointerUp} data-insp-path={inspectorPath}>
 		<div className="pointer-events-none flex items-start gap-3 py-1">
-			<span className="text-lg flex-shrink-0">{option.icon}</span>
+			<option.icon className="mt-0.5 size-4 shrink-0" aria-hidden/>
 			<div className="flex-1 min-w-0">
 				<div className="flex items-center gap-2 mb-1">
 					<span className="font-medium text-gray-900 text-sm">{option.name}</span>
@@ -87,11 +88,12 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 			{/* 主复制按钮 */}
 			<Button
 				onClick={handleMainClick}
-				size="sm"
-				className={`${iconOnly ? 'w-8 px-0' : ''} rounded-r-none border-r-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 transition-all hover:bg-[#D97757] hover:text-white hover:scale-105 hover:shadow-md hover:border-[#D97757] focus:outline-none focus:ring-2 focus:ring-[#D97757]/50 focus:ring-offset-2`}
+				size={iconOnly ? 'icon-sm' : 'sm'}
+				variant="outline"
+				className="rounded-r-none border-[#E8E6DC] bg-white text-[#3d3d3d] shadow-none hover:border-[#D97757] hover:bg-[#F2F0EA]"
 				title={isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
 			>
-				<span className={iconOnly ? '' : 'mr-1.5'}>{selectedOption.icon}</span>
+				<selectedOption.icon className="size-4" aria-hidden/>
 				{iconOnly ? (
 					<span className="sr-only">{isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
 				) : (
@@ -105,7 +107,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 					size="sm"
 					title="选择复制格式"
 					aria-label="选择复制格式"
-					className="w-8 rounded-l-none px-1 border-l-0 bg-white/60 backdrop-blur-sm border border-[#E8E6DC]/50 text-[#87867F]/70 hover:bg-[#D97757] hover:text-white hover:border-[#D97757]"
+					className="w-8 justify-center gap-0 rounded-l-none border-l-0 border-[#E8E6DC] bg-white px-0 text-[#3d3d3d] shadow-none hover:bg-[#F2F0EA] [&>svg]:opacity-100"
 				>
 					<SelectValue/>
 				</SelectTrigger>
