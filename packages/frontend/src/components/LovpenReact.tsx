@@ -969,7 +969,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 	const activeSecondaryHeaderNavItem = secondaryHeaderNavItems.find(item => item.key === activeSection);
 
 	const appHeader = (
-		<header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-[#E8E6DC] bg-[#F9F9F7]/95 px-2 py-1 backdrop-blur-xl">
+		<header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center gap-x-1.5 gap-y-1 border-b border-[#E8E6DC] bg-[#F9F9F7]/95 px-1.5 py-1 backdrop-blur-xl">
 			{/* The split pane can be narrow even in a wide window. Measure the space left by the actions. */}
 			<div className="@container/nav flex min-w-36 flex-1 items-center gap-1.5">
 				{showAppIdentity && (
@@ -1000,14 +1000,14 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 								title={label}
 								aria-label={label}
 								aria-current={isActive ? 'page' : undefined}
-								className={`relative inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors ${
+								className={`relative inline-flex h-8 min-w-8 flex-shrink-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-medium transition-colors @[14rem]/nav:px-2 ${
 									isActive
 										? 'bg-[#CC785C] text-white shadow-sm'
 										: 'text-[#3d3d3d] hover:bg-[#F2F0EA]'
 								}`}
 							>
-								<Icon className="size-3.5 @[14rem]/nav:hidden @[18rem]/nav:block"/>
-								<span className="hidden whitespace-nowrap @[14rem]/nav:inline">{label}</span>
+								<Icon className="size-3.5 @[13rem]/nav:hidden @[18rem]/nav:block"/>
+								<span className="hidden whitespace-nowrap @[13rem]/nav:inline">{label}</span>
 							</button>
 						);
 					})}
@@ -1025,7 +1025,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 							setPreviewSettingsOpen(false);
 							setMoreMenuOpen(open => !open);
 						}}
-						title="更多"
+						title={activeSecondaryHeaderNavItem?.label || '更多'}
 						aria-label="更多"
 						aria-expanded={moreMenuOpen}
 						className={`flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md border text-xs font-medium transition-colors @[22rem]/nav:px-2 ${
@@ -1041,7 +1041,7 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 					</button>
 					{moreMenuOpen && (
 						<div
-							className="absolute -right-8 top-10 z-50 w-44 rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] p-1.5 shadow-xl @[14rem]/nav:right-0"
+							className="absolute -right-8 top-10 z-50 w-44 rounded-lg border border-[#E8E6DC] bg-[#F9F9F7] p-1.5 shadow-xl @[13rem]/nav:right-0"
 							onClick={(event) => event.stopPropagation()}
 						>
 							{secondaryHeaderNavItems.map(({key, label, icon: Icon}) => {
@@ -1073,8 +1073,11 @@ export const LovpenReact: React.FC<LovpenReactProps> = (props) => {
 					)}
 				</div>
 			</div>
-			<div className="ml-auto flex shrink-0 items-center gap-1.5 empty:hidden">
-				{activeSection === 'preview' && previewToolbarActions}
+			<div className="ml-auto flex shrink-0 items-center gap-1.5">
+				{/* Keep the tab positions stable when another view hides the preview tools. */}
+				<div className={`flex items-center gap-1.5 ${activeSection === 'preview' ? '' : 'invisible'}`}>
+					{previewToolbarActions}
+				</div>
 				{showAppIdentity && (
 					<button
 						type="button"

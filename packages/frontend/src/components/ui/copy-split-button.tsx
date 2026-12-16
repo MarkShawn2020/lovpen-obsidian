@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import type {LucideIcon} from 'lucide-react';
+import {Copy, Download, type LucideIcon} from 'lucide-react';
 import {Button} from './button';
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from './select';
 
@@ -67,6 +67,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 	};
 
 	const isExportOption = EXPORT_OPTION_IDS.has(selectedOption.id);
+	const ActionIcon = isExportOption ? Download : Copy;
 
 	const handleValueChange = (value: string) => {
 		console.log('🎯 [CopySplitButton] Dropdown value changed to:', value);
@@ -93,7 +94,7 @@ export const CopySplitButton: React.FC<CopySplitButtonProps> = ({
 				className="rounded-r-none border-[#E8E6DC] bg-white text-[#3d3d3d] shadow-none hover:border-[#D97757] hover:bg-[#F2F0EA]"
 				title={isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}
 			>
-				<selectedOption.icon className="size-4" aria-hidden/>
+				<ActionIcon className="size-4" aria-hidden/>
 				{iconOnly ? (
 					<span className="sr-only">{isExportOption ? `导出为${selectedOption.name}` : `复制到${selectedOption.name}`}</span>
 				) : (
